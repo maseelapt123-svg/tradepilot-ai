@@ -1,11 +1,12 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { CandlestickChart, Radio, Wallet, Bot, Brain } from "lucide-react";
+import { CandlestickChart, Radio, Wallet, Bot, Brain, FlaskConical } from "lucide-react";
 
 const TABS = [
   { to: "/", label: "Mercados", icon: CandlestickChart, exact: true },
   { to: "/sinais", label: "Sinais", icon: Radio },
   { to: "/estrategias", label: "Estratégias", icon: Brain },
   { to: "/robos", label: "Robôs", icon: Bot },
+  { to: "/simulador", label: "Simulador", icon: FlaskConical },
   { to: "/portfolio", label: "Portfólio", icon: Wallet },
 ];
 

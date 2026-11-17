@@ -836,3 +836,25 @@ export function signalFor(number, ctx, index) {
   if (!(ctx.closes[index] > 0) || index < 30) return null;
   return rule(ctx, index);
 }
+
+/**
+ * Leitura de confluência usada pelo simulador: devolve a direção quando as
+ * confirmações chegam aos 9/12 (12C) ou aos 15/20 (Sniper), com a força do sinal.
+ */
+export function confluenceFor(ctx, index) {
+  if (!(ctx.closes[index] > 0) || index < 30) return { direction: null, bull: 0, bear: 0 };
+  const votes = voteDirection(ctx, index);
+  const { bull, bear } = countVotes(votes, 20);
+  const twelve = countVotes(votes, 12);
+  const direction =
+    bull >= 15
+      ? "long"
+      : bear >= 15
+        ? "short"
+        : twelve.bull >= 9 && bull > bear
+          ? "long"
+          : twelve.bear >= 9 && bear > bull
+            ? "short"
+            : null;
+  return { direction, bull, bear };
+}
