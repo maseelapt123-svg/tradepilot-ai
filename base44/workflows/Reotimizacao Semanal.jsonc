@@ -1,0 +1,45 @@
+{
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 3 * * 0",
+      "one_time_date": null,
+      "timezone": "Europe/Lisbon",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "reotimizacao_semanal",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "reoptimize": {
+          "call": "invoke_server_route",
+          "with": {
+            "path": "/api/optimizer/reoptimize",
+            "method": "POST"
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Reotimizar estrat\u00e9gias",
+            "description": "Testa todos os setups e aplica aos rob\u00f4s"
+          }
+        }
+      }
+    ]
+  },
+  "name": "Reotimiza\u00e7\u00e3o Semanal",
+  "description": "Todos os domingos de manh\u00e3 volta a correr o otimizador com os dados da semana encerrada e aplica o melhor setup, os pares e os timeframes aos rob\u00f4s."
+}

@@ -4,7 +4,8 @@ import { requireUser } from "@/lib/auth-middleware";
 import { MARKETS, getMarket } from "@/lib/markets";
 import { loadQuotes, loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
 import { runOptimizer } from "@/lib/optimizer.server";
-import { decodeResults, encodeResults } from "@/lib/optimizer-format";
+import { decodeResults } from "@/lib/optimizer-format";
+import { buildSetupPatch, persistOptimizerRun } from "@/lib/optimizer-shared";
 import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import {
   STARTING_BALANCE,
@@ -399,21 +400,7 @@ export const optimizeAllSetupsFn = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const sdk = context.getBase44();
     const run = await runOptimizer();
-    const saved = await sdk.entities.OptimizerRun.create({
-      ran_at: run.ran_at,
-      scope: run.scope,
-      combinations: run.combinations,
-      approved: run.approved,
-      best: run.best?.label ?? "",
-      duration_ms: run.duration_ms,
-      live_share: run.liveShare,
-      results_json: encodeResults(run.results, {
-        symbols: run.symbols,
-        timeframes: run.timeframes,
-        combos: run.combos,
-        combosTotal: run.combos_total,
-      }),
-    });
+    const saved = await persistOptimizerRun(sdk, run);
     return { ...withoutTargets(run), id: saved.id };
   });
 
@@ -424,35 +411,18 @@ export const applyBestSetupFn = createServerFn({ method: "POST" })
     const rows = await sdk.entities.OptimizerRun.list("-created_date", 1);
     if (!rows.length) throw new Error("Corre o otimizador primeiro");
 
-    const results = parseRun(rows[0]).results ?? [];
-    const withTargets = results.filter((row) => (row.targets?.length ?? 0) > 0);
-    const best = withTargets.find((row) => row.approved) ?? withTargets[0] ?? results[0];
-    if (!best) throw new Error("Sem setup para aplicar");
-
-    const targets = best.targets ?? [];
-    const pairs = [...new Set(targets.map((key) => key.split("|")[0]).filter(Boolean))];
-    const timeframes = [...new Set(targets.map((key) => key.split("|")[1]).filter(Boolean))];
-    const timeframe =
-      timeframes.length > 1 ? "todos" : (timeframes[0] ?? best.pair?.split(" · ")[1] ?? "1h");
-
-    const patch = {
-      pairs: pairs.length ? pairs : [best.pair?.split(" · ")[0]].filter(Boolean),
-      setup: best.name ?? `Setup ${best.n}`,
-      setup_n: best.n ?? null,
-      setup_timeframe: timeframe,
-      setup_config: best.config ?? "",
-      applied_at: new Date().toISOString(),
-    };
+    const picked = buildSetupPatch(parseRun(rows[0]).results ?? []);
+    if (!picked) throw new Error("Sem setup para aplicar");
 
     const robots = await ensureRobots(sdk);
-    await Promise.all(robots.map((robot) => sdk.entities.Robot.update(robot.id, patch)));
+    await Promise.all(robots.map((robot) => sdk.entities.Robot.update(robot.id, picked.patch)));
 
     return {
-      setup: patch.setup,
-      pairs: patch.pairs.length,
-      timeframe,
-      timeframes: timeframes.length,
-      config: patch.setup_config,
+      setup: picked.patch.setup,
+      pairs: picked.patch.pairs.length,
+      timeframe: picked.timeframe,
+      timeframes: picked.timeframes,
+      config: picked.patch.setup_config,
     };
   });
 
