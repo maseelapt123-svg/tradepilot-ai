@@ -98,6 +98,20 @@ export default function OptimizerRunner() {
             </div>
           ) : null}
 
+          <button
+            type="button"
+            onClick={() => apply.mutate()}
+            disabled={apply.isPending}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 py-2.5 font-display text-[12px] font-semibold text-primary transition-opacity disabled:opacity-60"
+          >
+            {apply.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2.2} />
+            ) : (
+              <Bot className="h-3.5 w-3.5" strokeWidth={2.2} />
+            )}
+            {apply.isPending ? "A aplicar aos robôs…" : "Aplicar aos robôs"}
+          </button>
+
           <ProfitLeaders combos={run.combos ?? []} total={run.combos_total ?? 0} />
 
           {run.liveShare < 100 ? (
@@ -109,19 +123,6 @@ export default function OptimizerRunner() {
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">Resultados</span>
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => apply.mutate()}
-                disabled={apply.isPending}
-                className="flex items-center gap-1 rounded-full border border-border bg-secondary/60 px-2 py-0.5 font-display text-[9.5px] font-medium text-foreground transition-opacity disabled:opacity-45"
-              >
-                {apply.isPending ? (
-                  <Loader2 className="h-2.5 w-2.5 animate-spin" strokeWidth={2.2} />
-                ) : (
-                  <Bot className="h-2.5 w-2.5 text-primary" strokeWidth={2.2} />
-                )}
-                Aos robôs
-              </button>
               <button
                 type="button"
                 onClick={() => setOnlyApproved((value) => !value)}
