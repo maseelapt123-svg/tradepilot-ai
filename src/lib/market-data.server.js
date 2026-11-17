@@ -2,11 +2,12 @@ import { MARKETS } from "@/lib/markets";
 import { buildSignal } from "@/lib/signals";
 
 const TTL = 90_000;
+const TICK_TTL = 15_000;
 const cache = new Map();
 
-function withCache(key, fn) {
+function withCache(key, fn, ttl = TTL) {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL) return hit.value;
+  if (hit && Date.now() - hit.at < ttl) return hit.value;
   const value = fn();
   cache.set(key, { at: Date.now(), value });
   value.catch(() => cache.delete(key));
@@ -163,31 +164,87 @@ export function loadCandles(asset, timeframe = "1h") {
   });
 }
 
-export async function loadQuotes() {
-  const quotes = await Promise.all(
-    MARKETS.map(async (asset) => {
-      const { candles, live } = await loadCandles(asset, "1d");
-      const last = candles[candles.length - 1];
-      const prev = candles[candles.length - 2] ?? last;
-      const change = prev.c ? ((last.c - prev.c) / prev.c) * 100 : 0;
-      return {
-        symbol: asset.symbol,
-        name: asset.name,
-        market: asset.market,
-        digits: asset.digits,
-        price: last.c,
-        change: Number(change.toFixed(2)),
-        spark: candles.slice(-30).map((c) => Number(c.c.toFixed(6))),
-        live,
-      };
-    }),
-  );
+async function binanceTickers() {
+  const symbols = MARKETS.filter((asset) => asset.binance).map((asset) => asset.binance);
+  if (!symbols.length) return new Map();
+  const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
+  const rows = await safeFetch(url);
+  const map = new Map();
+  for (const row of rows ?? []) {
+    const price = Number(row.lastPrice);
+    const change = Number(row.priceChangePercent);
+    if (Number.isFinite(price) && price > 0) map.set(row.symbol, { price, change });
+  }
+  return map;
+}
 
+async function yahooTick(asset) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(asset.yahoo)}?interval=1m&range=1d&includePrePost=false`;
+  const json = await safeFetch(url);
+  const result = json?.chart?.result?.[0];
+  const meta = result?.meta;
+  if (!meta) throw new Error("yahoo tick empty");
+  const closes = (result.indicators?.quote?.[0]?.close ?? []).filter(
+    (value) => typeof value === "number" && Number.isFinite(value),
+  );
+  const price = Number(meta.regularMarketPrice ?? closes[closes.length - 1]);
+  const prev = Number(meta.chartPreviousClose ?? meta.previousClose ?? closes[0]);
+  if (!Number.isFinite(price) || price <= 0) throw new Error("yahoo tick thin");
   return {
-    quotes,
-    live: quotes.every((q) => q.live),
-    partial: quotes.some((q) => !q.live),
+    price,
+    change: Number.isFinite(prev) && prev > 0 ? ((price - prev) / prev) * 100 : 0,
+    spark: closes.slice(-40),
   };
+}
+
+// Cotações ao vivo: tick a cada ~15 s (Binance em bloco para cripto, Yahoo 1m para o resto).
+// Se uma fonte falhar nesse instante, usa o último fecho diário e marca-se como não-live.
+export function loadQuotes() {
+  return withCache(
+    "quotes:live",
+    async () => {
+      const [binanceMap, yahooList] = await Promise.all([
+        binanceTickers().catch(() => new Map()),
+        Promise.all(
+          MARKETS.filter((asset) => !asset.binance).map(async (asset) => [
+            asset.symbol,
+            await yahooTick(asset).catch(() => null),
+          ]),
+        ),
+      ]);
+      const yahooMap = new Map(yahooList);
+
+      const quotes = await Promise.all(
+        MARKETS.map(async (asset) => {
+          const { candles, live: candlesLive } = await loadCandles(asset, "1d");
+          const last = candles[candles.length - 1];
+          const prev = candles[candles.length - 2] ?? last;
+          const dayChange = prev.c ? ((last.c - prev.c) / prev.c) * 100 : 0;
+          const tick = asset.binance ? binanceMap.get(asset.binance) : yahooMap.get(asset.symbol);
+          const price = tick?.price ?? last.c;
+          const change = tick ? tick.change : dayChange;
+          return {
+            symbol: asset.symbol,
+            name: asset.name,
+            market: asset.market,
+            digits: asset.digits,
+            price,
+            change: Number(change.toFixed(2)),
+            spark: tick?.spark?.length > 4 ? tick.spark : candles.slice(-30).map((c) => Number(c.c.toFixed(6))),
+            live: Boolean(tick) || candlesLive,
+          };
+        }),
+      );
+
+      return {
+        quotes,
+        live: quotes.every((quote) => quote.live),
+        partial: quotes.some((quote) => !quote.live),
+        updated_at: Date.now(),
+      };
+    },
+    TICK_TTL,
+  );
 }
 
 export async function loadQuoteMap() {

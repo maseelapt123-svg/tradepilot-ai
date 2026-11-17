@@ -18,7 +18,7 @@ function MarketsScreen() {
   const { user } = useAuth();
   const [tab, setTab] = useState("all");
 
-  const quotesQuery = useQuery({ queryKey: ["quotes"], queryFn: () => getQuotes(), refetchInterval: 60_000 });
+  const quotesQuery = useQuery({ queryKey: ["quotes"], queryFn: () => getQuotes(), refetchInterval: 15_000 });
   const portfolioQuery = useQuery({ queryKey: ["portfolio"], queryFn: () => getPortfolio() });
   const briefingQuery = useQuery({
     queryKey: ["briefing"],
@@ -73,6 +73,11 @@ function MarketsScreen() {
         <div className="flex items-center justify-between">
           <h1 className="font-display text-[17px] font-medium tracking-tight text-foreground">Mercados</h1>
           <div className="flex items-center gap-1.5">
+            <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+              {quotesQuery.data?.updated_at
+                ? `ao vivo · ${new Date(quotesQuery.data.updated_at).toLocaleTimeString("pt-PT", { timeZone: "Europe/Lisbon", hour12: false })}`
+                : "a ligar"}
+            </span>
             {quotesQuery.data?.partial ? (
               <span className="rounded-full border border-border px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
                 parcial
