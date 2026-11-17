@@ -161,7 +161,7 @@ export const STRATEGIES = [
 export const STRATEGY_COUNT = STRATEGIES.length;
 
 export const OPTIMIZER = {
-  timeframes: ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
+  timeframes: ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
   stopAtr: [1, 1.5, 2, 3],
   rr: [1.5, 2, 3, 4],
   filters: [

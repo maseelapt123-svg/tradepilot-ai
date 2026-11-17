@@ -141,7 +141,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
         })}
       </div>
       <p className="mt-1.5 font-mono text-[9px] text-muted-foreground">
-        {form.timeframes.length} de 7 · até 260 velas de {SIM_PERIODS[form.period]?.label ?? "1 mês"}
+        {form.timeframes.length} de {TIMEFRAMES.length} · até 260 velas de {SIM_PERIODS[form.period]?.label ?? "1 mês"}
       </p>
 
       <div className="mt-3 divide-y divide-border/60 rounded-xl border border-border/70">

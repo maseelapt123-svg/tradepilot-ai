@@ -13,7 +13,7 @@ import {
   sizeByRisk,
 } from "@/lib/portfolio.server";
 
-const TIMEFRAME = z.enum(["5m", "15m", "30m", "1h", "4h", "1d", "1w"]);
+const TIMEFRAME = z.enum(["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"]);
 
 function dayKey() {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Lisbon" });

@@ -31,6 +31,8 @@ function withCache(key, fn, ttl = TTL) {
 }
 
 const TF_CONFIG = {
+  "1m": { interval: "1m", range: "1d", binance: "1m", bucket: 60_000 },
+  "3m": { interval: "1m", range: "1d", binance: "3m", aggregate: 3, bucket: 180_000 },
   "5m": { interval: "5m", range: "5d", binance: "5m", bucket: 300_000 },
   "15m": { interval: "15m", range: "5d", binance: "15m", bucket: 900_000 },
   "30m": { interval: "30m", range: "1mo", binance: "30m", bucket: 1_800_000 },
@@ -43,6 +45,8 @@ const TF_CONFIG = {
 };
 
 const HTF_MAP = {
+  "1m": ["5m", "1h"],
+  "3m": ["15m", "1h"],
   "5m": ["15m", "1h"],
   "15m": ["1h", "4h"],
   "30m": ["4h", "1d"],
@@ -140,6 +144,8 @@ function simulateCandles(asset, timeframe, count = 220) {
   const random = mulberry32(seed + Math.floor(Date.now() / 3_600_000));
   const volatility =
     {
+      "1m": 0.0004,
+      "3m": 0.0007,
       "5m": 0.0009,
       "15m": 0.0016,
       "30m": 0.0026,
