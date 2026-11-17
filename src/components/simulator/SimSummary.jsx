@@ -56,9 +56,14 @@ export default function SimSummary({ run }) {
       ) : null}
 
       <p className="mt-2.5 font-mono text-[9px] leading-relaxed text-muted-foreground">
-        {run.settings.spread ? "Com spreads" : "Sem spreads"} · {run.settings.compound ? "juro composto" : "risco fixo"} ·{" "}
-        {run.settings.ai_filter ? "com filtro IA" : "sem filtro IA"} · {run.symbols} pares ·{" "}
+        {run.setups_tested} setups · {run.timeframes.length} timeframes · {run.symbols} pares ·{" "}
         {(run.duration_ms / 1000).toFixed(1)}s
+      </p>
+      <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">
+        {run.optimized ? "stop × ATR e R:R do otimizador" : "stop 1,5× ATR · R:R 2"} ·{" "}
+        {run.settings.spread ? "com spreads" : "sem spreads"} ·{" "}
+        {run.settings.compound ? "juro composto" : "risco fixo"} ·{" "}
+        {run.settings.ai_filter ? "com filtro IA" : "sem filtro IA"}
       </p>
       {run.live_share < 100 ? (
         <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">

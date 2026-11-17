@@ -35,7 +35,7 @@ export default function SimTradesList({ trades }) {
                 {trade.symbol}
               </p>
               <p className="truncate font-mono text-[9px] text-muted-foreground">
-                {trade.name} · {fmtDate(trade.at)} {fmtTime(trade.at)}
+                {trade.name} · {trade.timeframe?.toUpperCase()} · {fmtDate(trade.at)} {fmtTime(trade.at)}
               </p>
             </div>
 

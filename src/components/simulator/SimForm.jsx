@@ -2,15 +2,33 @@ import { Loader2, Play } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SIM_PERIODS, SIM_PERIOD_KEYS } from "@/lib/sim-periods";
+import { TF_LONG, TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
 
 const QUICK_BALANCES = [1000, 5000, 10000, 50000];
 
+const MODES = [
+  { key: "optimized", label: "Otimizadas" },
+  { key: "all", label: "Stop padrão" },
+];
+
 export default function SimForm({ form, onChange, onSubmit, pending }) {
+  const allTimeframes = form.timeframes.length === TIMEFRAMES.length;
+
+  const toggleTimeframe = (timeframe) => {
+    const active = form.timeframes.includes(timeframe);
+    const next = active
+      ? form.timeframes.filter((item) => item !== timeframe)
+      : [...form.timeframes, timeframe];
+    if (!next.length) return;
+    onChange({ timeframes: TIMEFRAMES.filter((item) => next.includes(item)) });
+  };
+
   return (
     <section className="rounded-2xl border border-border bg-card/50 p-3.5">
       <h2 className="font-display text-[12.5px] font-medium tracking-tight text-foreground">Configurar simulação</h2>
       <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-        Corre os sinais de confluência em todos os pares e aplica os trades a uma banca única, com risco de 1% por entrada.
+        As 41 setups do catálogo correm em todos os pares, em cada timeframe escolhido, e os trades entram por ordem na
+        mesma banca. Risco de 1% por trade, até 5 posições em simultâneo.
       </p>
 
       <p className="mt-3 font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Banca inicial</p>
@@ -61,8 +79,68 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
           );
         })}
       </div>
+
+      <div className="mt-3 flex items-baseline justify-between gap-2">
+        <p className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Setups</p>
+        <span className="font-mono text-[9px] text-muted-foreground">41 disponíveis</span>
+      </div>
+      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+        {MODES.map((mode) => {
+          const active = form.mode === mode.key;
+          return (
+            <button
+              key={mode.key}
+              type="button"
+              onClick={() => onChange({ mode: mode.key })}
+              className={`rounded-lg border px-2 py-1.5 font-display text-[10.5px] transition-colors ${
+                active
+                  ? "border-primary/40 bg-primary/15 text-primary"
+                  : "border-border bg-card/40 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {mode.label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-1.5 font-mono text-[9px] leading-relaxed text-muted-foreground">
+        {form.mode === "optimized"
+          ? "cada setup com o stop × ATR e o R:R que passaram no otimizador"
+          : "todas as setups com stop 1,5× ATR e R:R 2"}
+      </p>
+
+      <div className="mt-3 flex items-baseline justify-between gap-2">
+        <p className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Timeframes</p>
+        <button
+          type="button"
+          onClick={() => onChange({ timeframes: allTimeframes ? ["1h"] : [...TIMEFRAMES] })}
+          className="font-mono text-[9px] text-primary"
+        >
+          {allTimeframes ? "só 1H" : "todos"}
+        </button>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {TIMEFRAMES.map((timeframe) => {
+          const active = form.timeframes.includes(timeframe);
+          return (
+            <button
+              key={timeframe}
+              type="button"
+              onClick={() => toggleTimeframe(timeframe)}
+              title={TF_LONG[timeframe]}
+              className={`rounded-full border px-2.5 py-1 font-mono text-[9.5px] transition-colors ${
+                active
+                  ? "border-primary/40 bg-primary/15 text-primary"
+                  : "border-border bg-card/40 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {TF_SHORT[timeframe]}
+            </button>
+          );
+        })}
+      </div>
       <p className="mt-1.5 font-mono text-[9px] text-muted-foreground">
-        base de velas: {SIM_PERIODS[form.period]?.timeframe?.toUpperCase()}
+        {form.timeframes.length} de 7 · até 260 velas de {SIM_PERIODS[form.period]?.label ?? "1 mês"}
       </p>
 
       <div className="mt-3 divide-y divide-border/60 rounded-xl border border-border/70">
@@ -80,7 +158,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
         />
         <ToggleRow
           label="Filtro IA"
-          hint="só entra com confluência forte e tendência alinhada"
+          hint="exige tendência EMA200, ADX > 20 e momentum"
           checked={form.aiFilter}
           onCheckedChange={(value) => onChange({ aiFilter: value })}
         />

@@ -1,60 +1,114 @@
 import { MARKETS } from "@/lib/markets";
+import { STRATEGIES } from "@/lib/strategies";
 import { loadCandles, mapLimit } from "@/lib/market-data.server";
-import { buildContext, confluenceFor } from "@/lib/optimizer-rules.server";
+import { buildContext, signalFor } from "@/lib/optimizer-rules.server";
 import { SIM_PERIODS } from "@/lib/sim-periods";
+import { TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
 
 /**
- * Simulador de trades: corre os sinais de confluência (12C / Sniper 20) sobre
- * as velas do período escolhido, em todos os pares, e aplica os trades por ordem
- * cronológica a uma banca única. Risco fixo de 1% por trade, stop 1,5× ATR e R:R 2.
+ * Simulador multi-setup e multi-timeframe: corre as 41 setups do catálogo (cada
+ * uma com o stop × ATR e o R:R escolhidos pelo otimizador) em todos os pares e em
+ * todos os timeframes escolhidos. Os trades de cada timeframe são aplicados por
+ * ordem cronológica à mesma banca, com uma posição por par e até 5 em simultâneo.
  */
 
 const WARMUP = 30;
 const RISK_PCT = 1;
-const STOP_ATR = 1.5;
-const RR = 2;
 const SPREAD_ATR = 0.08;
-const MAX_CURVE_POINTS = 70;
+const MAX_OPEN = 5;
+const MIN_BARS = 24;
+const MAX_BARS = 260;
+const MAX_CURVE_POINTS = 90;
+const DEFAULT_STOP_ATR = 1.5;
+const DEFAULT_RR = 2;
+const BOOK_TTL = 4 * 60 * 1000;
+const BOOK_CACHE_MAX = 21;
 
-function aiAllows(ctx, index, direction, conf) {
-  const strength = direction === "long" ? conf.bull : conf.bear;
-  if (strength < 13) return false;
-  const { e50, e200, adx, rsi } = ctx;
-  const trend = direction === "long" ? e50[index] > e200[index] : e50[index] < e200[index];
-  const momentum = direction === "long" ? rsi[index] > 45 && rsi[index] < 76 : rsi[index] > 24 && rsi[index] < 55;
-  return trend && momentum && adx[index] > 20;
+const TF_MS = {
+  "5m": 300_000,
+  "15m": 900_000,
+  "30m": 1_800_000,
+  "1h": 3_600_000,
+  "4h": 14_400_000,
+  "1d": 86_400_000,
+  "1w": 604_800_000,
+};
+
+const TF_HOLD = { "5m": 24, "15m": 18, "30m": 14, "1h": 12, "4h": 8, "1d": 6, "1w": 4 };
+
+const BOOK_CACHE = new Map();
+
+export function barsFor(periodKey, timeframe) {
+  const days = (SIM_PERIODS[periodKey] ?? SIM_PERIODS["1m"]).days;
+  const target = Math.round((days * 86_400_000) / (TF_MS[timeframe] ?? TF_MS["1h"]));
+  return Math.min(MAX_BARS, Math.max(MIN_BARS, target));
 }
 
-function datasetTrades(dataset, cfg) {
-  const { candles, ctx, start } = dataset;
-  const trades = [];
+function parseConfig(text) {
+  const stop = /([\d.]+)\s*[×x]/i.exec(text ?? "");
+  const rr = /R:R\s*([\d.]+)/i.exec(text ?? "");
+  return {
+    stopAtr: stop ? Number(stop[1]) || DEFAULT_STOP_ATR : DEFAULT_STOP_ATR,
+    rr: rr ? Number(rr[1]) || DEFAULT_RR : DEFAULT_RR,
+  };
+}
+
+function setupUniverse(optimizedRows) {
+  const byNumber = new Map();
+  (optimizedRows ?? []).forEach((row) => {
+    if (row && Number.isFinite(row.n) && row.config) byNumber.set(row.n, row);
+  });
+  return STRATEGIES.map((strategy) => {
+    const row = byNumber.get(strategy.n);
+    const config = row ? parseConfig(row.config) : { stopAtr: DEFAULT_STOP_ATR, rr: DEFAULT_RR };
+    return {
+      n: strategy.n,
+      name: strategy.name,
+      group: strategy.group,
+      stopAtr: config.stopAtr,
+      rr: config.rr,
+      approved: !!row?.approved,
+    };
+  });
+}
+
+function trendAllows(ctx, index, direction) {
+  const { e50, e200, adx, rsi } = ctx;
+  const bullish = e50[index] > e200[index];
+  if (direction === "long" ? !bullish : bullish) return false;
+  if (!(adx[index] > 20)) return false;
+  return direction === "long" ? rsi[index] > 45 && rsi[index] < 78 : rsi[index] > 22 && rsi[index] < 55;
+}
+
+function collectTrades(dataset, setup, options, out) {
+  const { candles, ctx, start, asset } = dataset;
+  const last = candles.length - 1;
   let i = start;
 
-  while (i < candles.length - 1) {
-    const conf = confluenceFor(ctx, i);
-    let direction = conf.direction;
-    if (direction && cfg.aiFilter && !aiAllows(ctx, i, direction, conf)) direction = null;
-    if (!direction) {
+  while (i < last) {
+    const direction = signalFor(setup.n, ctx, i);
+    if (!direction || (options.aiFilter && !trendAllows(ctx, i, direction))) {
       i += 1;
       continue;
     }
 
-    const long = direction === "long";
     const entry = candles[i].c;
     const atrRaw = ctx.atrValues[i];
     const atr = Number.isFinite(atrRaw) && atrRaw > 0 ? atrRaw : entry * 0.005;
-    const risk = atr * STOP_ATR;
+    const risk = atr * setup.stopAtr;
     if (!(risk > 0)) {
       i += 1;
       continue;
     }
 
+    const long = direction === "long";
     const stop = long ? entry - risk : entry + risk;
-    const target = long ? entry + risk * RR : entry - risk * RR;
+    const target = long ? entry + risk * setup.rr : entry - risk * setup.rr;
+    const limit = Math.min(last, i + options.hold);
     let exitPrice = null;
-    let exitIndex = Math.min(candles.length - 1, i + cfg.hold);
+    let exitIndex = limit;
 
-    for (let k = i + 1; k < candles.length && k <= i + cfg.hold; k += 1) {
+    for (let k = i + 1; k <= limit; k += 1) {
       const bar = candles[k];
       if (long) {
         if (bar.l <= stop) {
@@ -82,9 +136,9 @@ function datasetTrades(dataset, cfg) {
     }
     if (exitPrice == null) exitPrice = candles[exitIndex].c;
 
-    trades.push({
-      symbol: dataset.asset.symbol,
-      name: dataset.asset.name,
+    out.push({
+      symbol: asset.symbol,
+      name: asset.name,
       side: direction,
       at: candles[i].t,
       exit_at: candles[exitIndex].t,
@@ -93,12 +147,54 @@ function datasetTrades(dataset, cfg) {
       risk,
       atr,
       diff: long ? exitPrice - entry : entry - exitPrice,
+      setup: setup.n,
+      setup_name: setup.name,
+      timeframe: options.timeframe,
     });
 
     i = exitIndex + 1;
   }
+}
 
-  return trades;
+async function timeframeBook({ period, timeframe, setups, aiFilter, mode }) {
+  const key = `${period}|${timeframe}|${mode}|${aiFilter ? 1 : 0}`;
+  const cached = BOOK_CACHE.get(key);
+  if (cached && Date.now() - cached.at < BOOK_TTL) return cached.value;
+
+  const bars = barsFor(period, timeframe);
+  const loaded = await mapLimit(MARKETS, 6, async (asset) => {
+    try {
+      const { candles, live } = await loadCandles(asset, timeframe);
+      if (!candles || candles.length < MIN_BARS + 12) return null;
+      return {
+        asset,
+        candles,
+        live,
+        ctx: buildContext(candles),
+        start: Math.max(WARMUP, candles.length - bars),
+      };
+    } catch {
+      return null;
+    }
+  });
+  const datasets = loaded.filter(Boolean);
+  const trades = [];
+  const options = { hold: TF_HOLD[timeframe] ?? 12, aiFilter, timeframe };
+
+  datasets.forEach((dataset) => {
+    setups.forEach((setup) => collectTrades(dataset, setup, options, trades));
+  });
+
+  const value = {
+    trades,
+    bars,
+    datasets: datasets.length,
+    symbols: datasets.map((dataset) => dataset.asset.symbol),
+    live: datasets.filter((dataset) => dataset.live).length,
+  };
+  BOOK_CACHE.set(key, { at: Date.now(), value });
+  if (BOOK_CACHE.size > BOOK_CACHE_MAX) BOOK_CACHE.delete(BOOK_CACHE.keys().next().value);
+  return value;
 }
 
 function sampleCurve(curve) {
@@ -112,25 +208,9 @@ function sampleCurve(curve) {
 export async function runSimulation(config) {
   const started = Date.now();
   const period = SIM_PERIODS[config.period] ?? SIM_PERIODS["1m"];
-
-  const datasets = await mapLimit(MARKETS, 6, async (asset) => {
-    try {
-      const { candles, live } = await loadCandles(asset, period.timeframe);
-      if (!candles || candles.length < WARMUP + 20) return null;
-      return {
-        asset,
-        candles,
-        ctx: buildContext(candles),
-        start: Math.max(WARMUP, candles.length - period.bars),
-        live,
-      };
-    } catch {
-      return null;
-    }
-  });
-  const valid = datasets.filter(Boolean);
-  const allTrades = valid.flatMap((dataset) => datasetTrades(dataset, { hold: period.hold, aiFilter: config.aiFilter }));
-  allTrades.sort((a, b) => a.at - b.at);
+  const timeframes = (config.timeframes?.length ? config.timeframes : TIMEFRAMES).filter((tf) => TF_MS[tf]);
+  const mode = config.mode === "all" ? "all" : "optimized";
+  const setups = setupUniverse(mode === "optimized" ? config.optimized : null);
 
   const startBalance = config.balance;
   let balance = startBalance;
@@ -139,36 +219,97 @@ export async function runSimulation(config) {
   let wins = 0;
   let gain = 0;
   let loss = 0;
+
   const curve = [];
   const pairs = new Map();
+  const setupRows = new Map();
+  const tfRows = [];
   const executed = [];
+  const symbolsSeen = new Set();
+  let datasets = 0;
+  let liveDatasets = 0;
 
-  for (const trade of allTrades) {
-    if (balance <= 0) break;
-    const basis = config.compound ? balance : startBalance;
-    const units = (basis * RISK_PCT) / 100 / trade.risk;
-    const spreadCost = config.spread ? trade.atr * SPREAD_ATR : 0;
-    const pnl = (trade.diff - spreadCost) * units;
+  for (const timeframe of timeframes) {
+    const book = await timeframeBook({
+      period: config.period,
+      timeframe,
+      setups,
+      aiFilter: !!config.aiFilter,
+      mode,
+    });
+    datasets += book.datasets;
+    liveDatasets += book.live;
+    book.symbols.forEach((symbol) => symbolsSeen.add(symbol));
 
-    balance = Math.max(balance + pnl, 0);
-    if (pnl > 0) {
-      wins += 1;
-      gain += pnl;
-    } else {
-      loss += Math.abs(pnl);
+    const candidates = [...book.trades].sort((a, b) => a.at - b.at);
+    const open = [];
+    const tfStart = balance;
+    let tfTrades = 0;
+    let tfWins = 0;
+    let tfPnl = 0;
+
+    for (const trade of candidates) {
+      if (balance <= 0) break;
+
+      for (let k = open.length - 1; k >= 0; k -= 1) {
+        if (open[k].exit_at <= trade.at) open.splice(k, 1);
+      }
+      if (open.length >= MAX_OPEN) continue;
+      if (open.some((position) => position.symbol === trade.symbol)) continue;
+
+      const basis = config.compound ? balance : startBalance;
+      const units = (basis * RISK_PCT) / 100 / trade.risk;
+      const spreadCost = config.spread ? trade.atr * SPREAD_ATR : 0;
+      const pnl = (trade.diff - spreadCost) * units;
+
+      balance = Math.max(balance + pnl, 0);
+      if (pnl > 0) {
+        wins += 1;
+        gain += pnl;
+        tfWins += 1;
+      } else {
+        loss += Math.abs(pnl);
+      }
+      if (balance > peak) peak = balance;
+      const drawdown = peak > 0 ? ((peak - balance) / peak) * 100 : 0;
+      if (drawdown > maxDD) maxDD = drawdown;
+
+      open.push({ symbol: trade.symbol, exit_at: trade.exit_at });
+      tfTrades += 1;
+      tfPnl += pnl;
+
+      curve.push({ t: trade.exit_at, balance: Number(balance.toFixed(2)) });
+
+      const pair = pairs.get(trade.symbol) ?? { symbol: trade.symbol, name: trade.name, trades: 0, pnl: 0 };
+      pair.trades += 1;
+      pair.pnl += pnl;
+      pairs.set(trade.symbol, pair);
+
+      const srow = setupRows.get(trade.setup) ?? {
+        n: trade.setup,
+        name: trade.setup_name,
+        trades: 0,
+        wins: 0,
+        pnl: 0,
+        timeframes: new Set(),
+      };
+      srow.trades += 1;
+      if (pnl > 0) srow.wins += 1;
+      srow.pnl += pnl;
+      srow.timeframes.add(timeframe);
+      setupRows.set(trade.setup, srow);
+
+      executed.push({ ...trade, pnl: Number(pnl.toFixed(2)) });
     }
-    if (balance > peak) peak = balance;
-    const drawdown = peak > 0 ? ((peak - balance) / peak) * 100 : 0;
-    if (drawdown > maxDD) maxDD = drawdown;
 
-    curve.push({ t: trade.exit_at, balance: Number(balance.toFixed(2)) });
-
-    const row = pairs.get(trade.symbol) ?? { symbol: trade.symbol, name: trade.name, trades: 0, pnl: 0 };
-    row.trades += 1;
-    row.pnl += pnl;
-    pairs.set(trade.symbol, row);
-
-    executed.push({ ...trade, pnl: Number(pnl.toFixed(2)) });
+    tfRows.push({
+      timeframe,
+      bars: book.bars,
+      trades: tfTrades,
+      win_rate: tfTrades ? Number(((tfWins / tfTrades) * 100).toFixed(1)) : 0,
+      pnl: Number(tfPnl.toFixed(2)),
+      return_pct: tfStart > 0 ? Number(((tfPnl / tfStart) * 100).toFixed(2)) : 0,
+    });
   }
 
   const count = executed.length;
@@ -176,11 +317,29 @@ export async function runSimulation(config) {
   const best = executed.reduce((acc, item) => (!acc || item.pnl > acc.pnl ? item : acc), null);
   const worst = executed.reduce((acc, item) => (!acc || item.pnl < acc.pnl ? item : acc), null);
 
+  const bestTimeframe = tfRows.reduce((acc, row) => (!acc || row.return_pct > acc.return_pct ? row : acc), null);
+  const setupList = [...setupRows.values()]
+    .sort((a, b) => b.pnl - a.pnl)
+    .slice(0, 8)
+    .map((row) => ({
+      n: row.n,
+      name: row.name,
+      trades: row.trades,
+      win_rate: Number(((row.wins / row.trades) * 100).toFixed(1)),
+      pnl: Number(row.pnl.toFixed(2)),
+      timeframes: row.timeframes.size,
+    }));
+
   return {
     ran_at: new Date().toISOString(),
     period: config.period,
     period_label: period.label,
-    timeframe: period.timeframe,
+    timeframe_label: timeframes.map((tf) => TF_SHORT[tf] ?? tf).join(" · "),
+    timeframes: tfRows,
+    setups: setupList,
+    setups_tested: setups.length,
+    mode,
+    optimized: mode === "optimized" && (config.optimized ?? []).length > 0,
     start_balance: startBalance,
     final_balance: Number(balance.toFixed(2)),
     net_pnl: Number(netPnl.toFixed(2)),
@@ -190,10 +349,11 @@ export async function runSimulation(config) {
     win_rate: count ? Number(((wins / count) * 100).toFixed(1)) : 0,
     profit_factor: loss > 0 ? Number((gain / loss).toFixed(2)) : gain > 0 ? 9.99 : 0,
     max_dd: Number(maxDD.toFixed(1)),
+    best_timeframe: bestTimeframe ? bestTimeframe.timeframe : null,
     best: best ? { symbol: best.symbol, pnl: best.pnl } : null,
     worst: worst ? { symbol: worst.symbol, pnl: worst.pnl } : null,
     curve: sampleCurve(
-      curve.length ? [{ t: allTrades[0].at, balance: Number(startBalance.toFixed(2)) }, ...curve] : [],
+      curve.length ? [{ t: curve[0].t, balance: Number(startBalance.toFixed(2)) }, ...curve] : [],
     ),
     pairs: [...pairs.values()]
       .sort((a, b) => b.pnl - a.pnl)
@@ -205,17 +365,18 @@ export async function runSimulation(config) {
       side: trade.side,
       pnl: trade.pnl,
       at: trade.at,
+      timeframe: trade.timeframe,
     })),
-    live_share: valid.length ? Math.round((valid.filter((dataset) => dataset.live).length / valid.length) * 100) : 0,
-    symbols: valid.length,
+    live_share: datasets ? Math.round((liveDatasets / datasets) * 100) : 0,
+    symbols: symbolsSeen.size,
+    datasets,
     duration_ms: Date.now() - started,
     settings: {
       spread: !!config.spread,
       compound: !!config.compound,
       ai_filter: !!config.aiFilter,
       risk_pct: RISK_PCT,
-      stop_atr: STOP_ATR,
-      rr: RR,
+      max_open: MAX_OPEN,
     },
   };
 }

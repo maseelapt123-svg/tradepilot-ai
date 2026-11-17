@@ -4,28 +4,36 @@ import { runSimulation } from "@/lib/simulator.server";
 export const Route = createFileRoute("/api/sim-selftest")({
   server: {
     handlers: {
-      GET: async ({ request }) => {
-        const period = new URL(request.url).searchParams.get("period") || "1m";
+      GET: async ({ request, context }) => {
+        const params = new URL(request.url).searchParams;
+        const rows = await context.getBase44().asServiceRole.entities.OptimizerRun.list("-created_date", 1);
+        let optimized = [];
+        try {
+          optimized = JSON.parse(rows[0]?.results_json || "[]");
+        } catch {
+          optimized = [];
+        }
         const run = await runSimulation({
-          period,
+          period: params.get("period") || "1m",
           balance: 10000,
+          timeframes: ["5m", "15m", "30m", "1h", "4h", "1d", "1w"],
+          mode: params.get("mode") || "optimized",
+          optimized,
           spread: true,
           compound: true,
-          aiFilter: false,
+          aiFilter: params.get("ai") === "1",
         });
         return Response.json({
-          period: run.period,
-          timeframe: run.timeframe,
+          optimized: run.optimized,
           trades: run.trades,
           symbols: run.symbols,
-          net_pnl: run.net_pnl,
           return_pct: run.return_pct,
           win_rate: run.win_rate,
           max_dd: run.max_dd,
-          curve_points: run.curve.length,
-          recent: run.recent.slice(0, 3),
-          live_share: run.live_share,
+          setups_tested: run.setups_tested,
           duration_ms: run.duration_ms,
+          timeframes: run.timeframes,
+          setups: run.setups.slice(0, 3),
         });
       },
     },
