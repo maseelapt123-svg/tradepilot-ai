@@ -72,9 +72,8 @@ function setupUniverse(optimizedRows, { removeNegatives, useTargets }) {
       rr: config.rr,
       approved: !!row?.approved,
       profitable: targets.length > 0 || Number(row?.netPct) > 0,
-      targets: targets.length
-        ? new Set(targets.map((target) => `${target.symbol}|${target.timeframe}`))
-        : null,
+      // targets: "SYMBOL|timeframe" — só onde a setup deu lucro no otimizador.
+      targets: targets.length ? new Set(targets.filter((target) => typeof target === "string")) : null,
     };
   });
 

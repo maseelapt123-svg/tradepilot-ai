@@ -5,8 +5,9 @@ import { buildContext, signalFor } from "@/lib/optimizer-rules.server";
 
 /**
  * Otimizador: testa todas as estratégias do catálogo em cada par e timeframe, com
- * as grelhas de stop (× ATR) e R:R, e guarda a melhor combinação de cada setup.
- * Risco fixo de 1% do capital por trade, como nos robôs.
+ * as grelhas de stop (× ATR) e R:R, e guarda a melhor combinação de cada setup,
+ * mais os pares e timeframes onde essa combinação deu lucro. Risco fixo de 1% do
+ * capital por trade, como nos robôs.
  */
 
 const TIMEFRAMES = OPTIMIZER.timeframes;
@@ -35,29 +36,30 @@ async function mapLimit(items, limit, fn) {
   return output;
 }
 
+// Um "bucket" por (setup, config): estatísticas globais e uma linha por série
+// (par × timeframe), para depois se escolher onde a setup dá lucro.
 function emptyBucket() {
-  return { trades: 0, wins: 0, gain: 0, loss: 0, netR: 0, equity: 1, peak: 1, maxDD: 0, bySymbol: new Map() };
+  return { trades: 0, wins: 0, netR: 0, equity: 1, rows: new Map(), bySymbol: new Map() };
 }
 
-function pushTrade(bucket, symbol, r) {
+function pushTrade(bucket, index, symbol, r) {
   const value = Number.isFinite(r) ? Math.max(Math.min(r, 20), -1.05) : 0;
   bucket.trades += 1;
-  if (value > 0) {
-    bucket.wins += 1;
-    bucket.gain += value;
-  } else {
-    bucket.loss += Math.abs(value);
-  }
+  if (value > 0) bucket.wins += 1;
   bucket.netR += value;
   bucket.equity *= 1 + (value * RISK_PCT) / 100;
-  if (bucket.equity > bucket.peak) bucket.peak = bucket.equity;
-  const drawdown = ((bucket.peak - bucket.equity) / bucket.peak) * 100;
-  if (drawdown > bucket.maxDD) bucket.maxDD = drawdown;
 
-  const row = bucket.bySymbol.get(symbol) ?? { trades: 0, netR: 0 };
+  const row = bucket.rows.get(index) ?? { trades: 0, wins: 0, netR: 0, equity: 1 };
   row.trades += 1;
+  if (value > 0) row.wins += 1;
   row.netR += value;
-  bucket.bySymbol.set(symbol, row);
+  row.equity *= 1 + (value * RISK_PCT) / 100;
+  bucket.rows.set(index, row);
+
+  const symbolRow = bucket.bySymbol.get(symbol) ?? { trades: 0, netR: 0 };
+  symbolRow.trades += 1;
+  symbolRow.netR += value;
+  bucket.bySymbol.set(symbol, symbolRow);
 }
 
 function simulate(candles, atrValues, signals, config, onTrade) {
@@ -119,9 +121,6 @@ function summarize(bucket) {
     trades: bucket.trades,
     winRate: bucket.trades ? Number(((bucket.wins / bucket.trades) * 100).toFixed(1)) : 0,
     netPct: Number(((bucket.equity - 1) * 100).toFixed(1)),
-    avgR: bucket.trades ? Number((bucket.netR / bucket.trades).toFixed(2)) : 0,
-    profitFactor: bucket.loss > 0 ? Number((bucket.gain / bucket.loss).toFixed(2)) : bucket.gain > 0 ? 9.99 : 0,
-    maxDD: Number(bucket.maxDD.toFixed(1)),
   };
 }
 
@@ -131,6 +130,21 @@ function bestPair(bucket) {
     if (!best || row.netR > best.netR) best = { symbol, netR: row.netR };
   });
   return best?.symbol ?? "—";
+}
+
+// Pares · timeframes onde a configuração escolhida deu lucro. Guardados em texto
+// curto ("EURUSD|1h") para o registo caber no limite da base de dados.
+function profitableTargets(bucket, datasets) {
+  const found = [];
+  bucket.rows.forEach((row, index) => {
+    const dataset = datasets[index];
+    if (!dataset || row.trades < MIN_PAIR_TRADES) return;
+    const netPct = (row.equity - 1) * 100;
+    if (netPct <= 0) return;
+    found.push({ key: `${dataset.asset.symbol}|${dataset.timeframe}`, netPct });
+  });
+  found.sort((a, b) => b.netPct - a.netPct);
+  return found.slice(0, MAX_TARGETS).map((item) => item.key);
 }
 
 export async function runOptimizer() {
@@ -149,16 +163,15 @@ export async function runOptimizer() {
   const datasets = loaded.filter(Boolean);
 
   const buckets = new Map();
-  datasets.forEach((dataset) => {
-    const { candles, ctx, asset, timeframe } = dataset;
-    const label = `${asset.symbol} · ${timeframe}`;
+  datasets.forEach((dataset, index) => {
+    const { candles, ctx, asset } = dataset;
     STRATEGIES.forEach((strategy) => {
       const signals = new Array(candles.length).fill(null);
       for (let i = WARMUP; i < candles.length; i += 1) signals[i] = signalFor(strategy.n, ctx, i);
-      CONFIGS.forEach((config, index) => {
-        const key = `${strategy.n}|${index}`;
+      CONFIGS.forEach((config, configIndex) => {
+        const key = `${strategy.n}|${configIndex}`;
         const bucket = buckets.get(key) ?? emptyBucket();
-        simulate(candles, ctx.atrValues, signals, config, (r) => pushTrade(bucket, label, r));
+        simulate(candles, ctx.atrValues, signals, config, (r) => pushTrade(bucket, index, asset.symbol, r));
         buckets.set(key, bucket);
       });
     });
@@ -166,11 +179,11 @@ export async function runOptimizer() {
 
   const results = STRATEGIES.map((strategy) => {
     let chosen = null;
-    CONFIGS.forEach((config, index) => {
-      const bucket = buckets.get(`${strategy.n}|${index}`);
+    CONFIGS.forEach((config, configIndex) => {
+      const bucket = buckets.get(`${strategy.n}|${configIndex}`);
       if (!bucket || !bucket.trades) return;
       const stats = summarize(bucket);
-      const candidate = { config, index, stats, trades: bucket.trades, bucket };
+      const candidate = { config, configIndex, stats, trades: bucket.trades, bucket };
       if (!chosen) {
         chosen = candidate;
         return;
@@ -186,13 +199,9 @@ export async function runOptimizer() {
       return {
         n: strategy.n,
         name: strategy.name,
-        group: strategy.group,
         trades: 0,
         winRate: 0,
         netPct: 0,
-        avgR: 0,
-        profitFactor: 0,
-        maxDD: 0,
         config: "sem amostra",
         configIndex: -1,
         pair: "—",
@@ -202,57 +211,24 @@ export async function runOptimizer() {
       };
     }
 
-    const { stats } = chosen;
+    const targets = profitableTargets(chosen.bucket, datasets);
     return {
       n: strategy.n,
       name: strategy.name,
-      group: strategy.group,
-      ...stats,
+      ...chosen.stats,
       config: `${chosen.config.stopAtr}× ATR · R:R ${chosen.config.rr}`,
-      configIndex: chosen.index,
-      pair: bestPair(chosen.bucket),
-      approved:
-        chosen.trades >= MIN_TRADES &&
-        stats.netPct > 0 &&
-        ((stats.winRate > 55 && stats.netPct >= 6) || stats.netPct > 25),
-    };
-  });
-
-  // Segunda passagem: com a configuração escolhida, mede cada setup par a par e
-  // timeframe a timeframe. Só ficam as combinações que dão lucro, para o simulador
-  // correr cada setup apenas onde ela funciona.
-  const refined = results.map((row) => {
-    const config = CONFIGS[row.configIndex];
-    if (!config) return row;
-    const found = [];
-    datasets.forEach((dataset) => {
-      const { candles, ctx, asset, timeframe } = dataset;
-      const signals = new Array(candles.length).fill(null);
-      for (let i = WARMUP; i < candles.length; i += 1) signals[i] = signalFor(row.n, ctx, i);
-      const bucket = emptyBucket();
-      simulate(candles, ctx.atrValues, signals, config, (r) => pushTrade(bucket, "", r));
-      if (bucket.trades < MIN_PAIR_TRADES) return;
-      const stats = summarize(bucket);
-      if (stats.netPct <= 0) return;
-      found.push({
-        symbol: asset.symbol,
-        timeframe,
-        net_pct: stats.netPct,
-        win_rate: stats.winRate,
-        trades: bucket.trades,
-      });
-    });
-    found.sort((a, b) => b.net_pct - a.net_pct);
-    const targets = found.slice(0, MAX_TARGETS);
-    return {
-      ...row,
-      pair: targets[0] ? `${targets[0].symbol} · ${targets[0].timeframe}` : "—",
+      configIndex: chosen.configIndex,
+      pair: targets[0] ? targets[0].replace("|", " · ") : bestPair(chosen.bucket),
       targets,
       target_count: targets.length,
+      approved:
+        chosen.trades >= MIN_TRADES &&
+        chosen.stats.netPct > 0 &&
+        ((chosen.stats.winRate > 55 && chosen.stats.netPct >= 6) || chosen.stats.netPct > 25),
     };
   });
 
-  const ranked = [...refined].sort((a, b) => {
+  const ranked = results.sort((a, b) => {
     if (a.approved !== b.approved) return a.approved ? -1 : 1;
     return b.netPct - a.netPct;
   });
