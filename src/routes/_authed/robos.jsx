@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import RobotConfigCard from "@/components/robots/RobotConfigCard";
 import ScanPanel from "@/components/robots/ScanPanel";
+import EntryHistory from "@/components/robots/EntryHistory";
 import { getPortfolio } from "@/lib/server-fns";
 import { STRATEGY_COUNT } from "@/lib/strategies";
 
@@ -40,6 +41,11 @@ function RobotsScreen() {
           ))}
         </div>
       )}
+
+      <EntryHistory
+        positions={[...(query.data?.open ?? []), ...(query.data?.closed ?? [])]}
+        runs={query.data?.runs ?? []}
+      />
 
       <ScanPanel robot2={robots.find((robot) => robot.key === "robo2")} />
 

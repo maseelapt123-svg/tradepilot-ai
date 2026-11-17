@@ -159,8 +159,12 @@ export const getPortfolio = createServerFn({ method: "GET" })
   .middleware([requireUser])
   .handler(async ({ context }) => {
     const sdk = context.getBase44();
-    const [view, robots] = await Promise.all([loadPortfolioView(sdk), ensureRobots(sdk)]);
-    return { ...view, robots };
+    const [view, robots, runs] = await Promise.all([
+      loadPortfolioView(sdk),
+      ensureRobots(sdk),
+      sdk.entities.RobotRun.list({ sort: "-ran_at", limit: 8 }).then((page) => page.items ?? []),
+    ]);
+    return { ...view, robots, runs };
   });
 
 export const openPositionFn = createServerFn({ method: "POST" })
@@ -281,12 +285,27 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
     const sdk = context.getBase44();
     const robots = await ensureRobots(sdk);
     const robot = robots.find((item) => item.key === data.key);
-    if (!robot?.enabled) return { opened: 0, evaluated: 0, message: "Robô desligado" };
+
+    // Cada ciclo fica registado: é assim que se vê porque não houve entrada.
+    const finish = async (payload) => {
+      await sdk.entities.RobotRun.create({
+        robot: data.key,
+        ran_at: new Date().toISOString(),
+        scanned: payload.scanned ?? 0,
+        candidates: payload.evaluated ?? 0,
+        opened: payload.opened ?? 0,
+        message: payload.message,
+        near: payload.near ?? null,
+      });
+      return payload;
+    };
+
+    if (!robot?.enabled) return finish({ opened: 0, evaluated: 0, message: "Robô desligado" });
 
     const view = await loadPortfolioView(sdk);
     const openOfRobot = view.open.filter((p) => p.robot === robot.key).length;
     const slots = robot.max_positions > 0 ? Math.max(robot.max_positions - openOfRobot, 0) : 8;
-    if (!slots) return { opened: 0, evaluated: 0, message: "Limite de posições atingido" };
+    if (!slots) return finish({ opened: 0, evaluated: 0, message: "Limite de posições atingido" });
 
     const chosenPairs = robot.pairs ?? [];
     const universe =
@@ -297,10 +316,20 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
         : MARKETS.filter((asset) => chosenPairs.includes(asset.symbol));
 
     if (!universe.length) {
-      return { opened: 0, evaluated: 0, message: "Sem pares atribuídos — escolhe pares em «Vários pares»." };
+      return finish({ opened: 0, evaluated: 0, message: "Sem pares atribuídos — escolhe pares em «Vários pares»." });
     }
 
     const bundles = await mapLimit(universe, 6, (asset) => loadSignalBundle(asset, "1h").catch(() => null));
+
+    // Os melhores candidatos que ficaram perto do limite, para se perceber o ciclo vazio.
+    const nearMisses = bundles
+      .filter(Boolean)
+      .map((b) => b.signal)
+      .filter((signal) => signal.direction !== "neutral")
+      .sort((a, b) => b.twelve - a.twelve)
+      .slice(0, 2)
+      .map((signal) => `${signal.symbol} ${signal.twelve}/12 · ${signal.sniper}/20`);
+    const near = nearMisses.length ? `melhor: ${nearMisses.join(", ")}` : "nenhum par com direção definida";
 
     const candidates = bundles
       .filter(Boolean)
@@ -360,20 +389,22 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
     const baseMessage =
       created.length > 0
         ? `${created.length} entrada(s) aberta(s) pelo ${robot.name}.`
-        : "Nenhum setup com confirmações suficientes neste ciclo.";
+        : `Nenhum par passou o limite (${robot.min_confirmations ?? 9}/12 e Sniper 12/20) em ${universe.length} pares.`;
     const bridgeMessage = bridged
       ? ` ${bridged} enviada(s) para o MT5.`
       : bridgeNote
         ? ` MT5: ${bridgeNote}.`
         : "";
 
-    return {
+    return finish({
       opened: created.length,
       bridged,
+      scanned: universe.length,
       evaluated: candidates.length,
+      near: created.length ? null : near,
       message: `${baseMessage}${bridgeMessage}`,
       positions: created,
-    };
+    });
   });
 
 export const scanPairsFn = createServerFn({ method: "POST" })

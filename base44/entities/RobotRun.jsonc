@@ -1,0 +1,81 @@
+{
+  "name": "RobotRun",
+  "type": "object",
+  "properties": {
+    "robot": {
+      "type": "string",
+      "enum": [
+        "robo1",
+        "robo2"
+      ],
+      "enumColors": [
+        "purple",
+        "blue"
+      ]
+    },
+    "ran_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "scanned": {
+      "type": "number"
+    },
+    "candidates": {
+      "type": "number"
+    },
+    "opened": {
+      "type": "number"
+    },
+    "message": {
+      "type": "string"
+    },
+    "near": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "robot",
+    "ran_at"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}
