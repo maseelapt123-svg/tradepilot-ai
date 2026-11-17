@@ -49,7 +49,7 @@ export default function SimOptimizerCard({ last, pending, onOptimize, onApply, a
         <>
           <div className="mt-3 grid grid-cols-3 gap-1.5">
             <Stat label="Com lucro" value={`${positive}/${rows.length}`} />
-            <Stat label="Pares em lucro" value={targets} />
+            <Stat label="Pares × TF em lucro" value={targets} />
             <Stat label="Aprovadas" value={last.approved ?? 0} />
           </div>
           <p className="mt-2 truncate font-mono text-[9.5px] text-foreground">{last.best || "—"}</p>

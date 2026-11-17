@@ -14,7 +14,6 @@ const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_TRADES = 8;
 const MIN_PAIR_TRADES = 4;
-const MAX_TARGETS = 6;
 const MAX_HOLD = 50;
 const WARMUP = 30;
 const CONCURRENCY = 12;
@@ -131,8 +130,9 @@ function bestPair(bucket) {
   return best?.symbol ?? "—";
 }
 
-// Pares · timeframes onde a configuração escolhida deu lucro. Guardados em texto
-// curto ("EURUSD|1h") para o registo caber no limite da base de dados.
+// Todos os pares · timeframes onde a configuração escolhida deu lucro, do mais
+// lucrativo para o menos. Guardados em texto curto ("EURUSD|1h") e comprimidos
+// no registo (ver optimizer-format.js).
 function profitableTargets(bucket, datasets) {
   const found = [];
   bucket.rows.forEach((row, index) => {
@@ -143,7 +143,7 @@ function profitableTargets(bucket, datasets) {
     found.push({ key: `${dataset.asset.symbol}|${dataset.timeframe}`, netPct });
   });
   found.sort((a, b) => b.netPct - a.netPct);
-  return found.slice(0, MAX_TARGETS).map((item) => item.key);
+  return found.map((item) => item.key);
 }
 
 export async function runOptimizer() {
@@ -258,6 +258,8 @@ export async function runOptimizer() {
       : null,
     liveShare,
     datasets: datasets.length,
+    symbols: [...new Set(datasets.map((dataset) => dataset.asset.symbol))],
+    timeframes: TIMEFRAMES,
     duration_ms: Date.now() - started,
     load_ms: loadMs,
     results: ranked,

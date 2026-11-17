@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth-middleware";
 import { MARKETS, getMarket } from "@/lib/markets";
 import { loadQuotes, loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
 import { runOptimizer } from "@/lib/optimizer.server";
+import { decodeResults, encodeResults } from "@/lib/optimizer-format";
 import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import {
   STARTING_BALANCE,
@@ -385,13 +386,12 @@ export const scanPairsFn = createServerFn({ method: "POST" })
   });
 
 function parseRun(row) {
-  let results = [];
-  try {
-    results = JSON.parse(row.results_json || "[]");
-  } catch {
-    results = [];
-  }
-  return { ...row, results };
+  return { ...row, ...decodeResults(row.results_json) };
+}
+
+// O ecrã só precisa dos números: os alvos ficam guardados e são usados no servidor.
+function withoutTargets(run) {
+  return { ...run, results: (run.results ?? []).map(({ targets, ...row }) => row) };
 }
 
 export const optimizeAllSetupsFn = createServerFn({ method: "POST" })
@@ -407,9 +407,9 @@ export const optimizeAllSetupsFn = createServerFn({ method: "POST" })
       best: run.best?.label ?? "",
       duration_ms: run.duration_ms,
       live_share: run.liveShare,
-      results_json: JSON.stringify(run.results),
+      results_json: encodeResults(run.results, { symbols: run.symbols, timeframes: run.timeframes }),
     });
-    return { ...run, id: saved.id };
+    return { ...withoutTargets(run), id: saved.id };
   });
 
 export const applyBestSetupFn = createServerFn({ method: "POST" })
@@ -425,15 +425,10 @@ export const applyBestSetupFn = createServerFn({ method: "POST" })
     if (!best) throw new Error("Sem setup para aplicar");
 
     const targets = best.targets ?? [];
-    const pairs = [...new Set(targets.map((key) => key.split("|")[0]).filter(Boolean))].slice(0, 60);
-
-    const perTimeframe = new Map();
-    targets.forEach((key) => {
-      const timeframe = key.split("|")[1];
-      if (timeframe) perTimeframe.set(timeframe, (perTimeframe.get(timeframe) ?? 0) + 1);
-    });
+    const pairs = [...new Set(targets.map((key) => key.split("|")[0]).filter(Boolean))];
+    const timeframes = [...new Set(targets.map((key) => key.split("|")[1]).filter(Boolean))];
     const timeframe =
-      [...perTimeframe.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? best.pair?.split(" · ")[1] ?? "1h";
+      timeframes.length > 1 ? "todos" : (timeframes[0] ?? best.pair?.split(" · ")[1] ?? "1h");
 
     const patch = {
       pairs: pairs.length ? pairs : [best.pair?.split(" · ")[0]].filter(Boolean),
@@ -447,12 +442,18 @@ export const applyBestSetupFn = createServerFn({ method: "POST" })
     const robots = await ensureRobots(sdk);
     await Promise.all(robots.map((robot) => sdk.entities.Robot.update(robot.id, patch)));
 
-    return { setup: patch.setup, pairs: patch.pairs.length, timeframe, config: patch.setup_config };
+    return {
+      setup: patch.setup,
+      pairs: patch.pairs.length,
+      timeframe,
+      timeframes: timeframes.length,
+      config: patch.setup_config,
+    };
   });
 
 export const getLastOptimizerRunFn = createServerFn({ method: "GET" })
   .middleware([requireUser])
   .handler(async ({ context }) => {
     const rows = await context.getBase44().entities.OptimizerRun.list("-created_date", 1);
-    return rows.length ? parseRun(rows[0]) : null;
+    return rows.length ? withoutTargets(parseRun(rows[0])) : null;
   });

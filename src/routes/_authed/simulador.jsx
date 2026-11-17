@@ -81,7 +81,9 @@ function SimulatorScreen() {
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
       toast.success(
-        `${result.setup} aplicada aos robôs · ${result.pairs} pares em ${result.timeframe.toUpperCase()}`,
+        `${result.setup} aplicada aos robôs · ${result.pairs} pares e ${
+          result.timeframe === "todos" ? `${result.timeframes} timeframes` : result.timeframe.toUpperCase()
+        }`,
       );
     },
     onError: () => toast.error("Corre o otimizador antes de aplicar aos robôs."),

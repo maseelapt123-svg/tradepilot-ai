@@ -2,15 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { runSimulation } from "@/lib/simulator.server";
+import { decodeResults } from "@/lib/optimizer-format";
 
 const TIMEFRAME = z.enum(["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"]);
 
 function parseRun(row) {
-  try {
-    return JSON.parse(row.results_json || "[]");
-  } catch {
-    return [];
-  }
+  return decodeResults(row.results_json).results;
 }
 
 export const runSimulationFn = createServerFn({ method: "POST" })
