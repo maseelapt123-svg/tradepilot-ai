@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import RobotConfigCard from "@/components/robots/RobotConfigCard";
 import ScanPanel from "@/components/robots/ScanPanel";
@@ -43,8 +43,11 @@ function RobotsScreen() {
       <ScanPanel robot2={robots.find((robot) => robot.key === "robo2")} />
 
       <p className="px-1 font-mono text-[9.5px] leading-relaxed text-muted-foreground">
-        Os robôs executam sobre a conta simulada. Reotimização automática aos domingos e ligação ao MetaTrader ficam para a
-        próxima fase.
+        Os robôs executam sobre a conta simulada.{" "}
+        <Link to="/estrategias" className="text-primary hover:underline">
+          Ver as 31 estratégias e a regra do otimizador
+        </Link>
+        .
       </p>
     </div>
   );

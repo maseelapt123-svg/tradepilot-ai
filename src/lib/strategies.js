@@ -1,0 +1,115 @@
+export const STRATEGY_GROUPS = [
+  {
+    id: "smc",
+    label: "Smart Money",
+    icon: "brain",
+    badge: "text-primary border-primary/30 bg-primary/10",
+  },
+  {
+    id: "trend",
+    label: "Tendência",
+    icon: "trend",
+    badge: "text-[hsl(var(--chart-3))] border-[hsl(var(--chart-3)/0.3)] bg-[hsl(var(--chart-3)/0.1)]",
+  },
+  {
+    id: "breakout",
+    label: "Rompimento",
+    icon: "breakout",
+    badge: "text-[hsl(var(--chart-4))] border-[hsl(var(--chart-4)/0.3)] bg-[hsl(var(--chart-4)/0.1)]",
+  },
+  {
+    id: "reversal",
+    label: "Reversão / Osciladores",
+    icon: "reversal",
+    badge: "text-[hsl(var(--chart-5))] border-[hsl(var(--chart-5)/0.3)] bg-[hsl(var(--chart-5)/0.1)]",
+  },
+  {
+    id: "candles",
+    label: "Padrões de velas",
+    icon: "candle",
+    badge: "text-up border-up/30 bg-up/10",
+  },
+  {
+    id: "combos",
+    label: "Combinadas",
+    icon: "combo",
+    badge: "text-foreground border-border bg-secondary",
+  },
+];
+
+const S = (n, name, entry, group) => ({ n, name, entry, group });
+
+export const STRATEGIES = [
+  S(1, "Smart Money (SMC)", "Reteste de um order block na direção da quebra de estrutura (BOS ou CHoCH).", "smc"),
+  S(2, "SMC · Fair Value Gap", "Reteste de um FVG ainda aberto, a favor da estrutura, com vela de rejeição.", "smc"),
+  S(3, "SMC · Varrimento de Liquidez", "O pavio rompe o máximo ou mínimo anterior e a vela fecha de volta para dentro.", "smc"),
+  S(4, "SMC · CHoCH", "Mudança de caráter: a estrutura quebra contra a tendência anterior.", "smc"),
+  S(5, "SMC · OTE (Fibo 62–79%)", "Depois de um BOS, o preço recua para a zona 62–79% do impulso e rejeita.", "smc"),
+  S(6, "SMC · Breaker Block", "Um order block que falhou muda de papel e é retestado do outro lado.", "smc"),
+  S(7, "SMC · Raid EQH/EQL", "Topos ou fundos iguais (liquidez) são varridos e a vela fecha de volta para dentro.", "smc"),
+  S(8, "SMC · Varrimento + CHoCH", "Captura de liquidez seguida de mudança de caráter na mesma direção.", "smc"),
+  S(9, "SMC · Killzones", "Reteste de order block ou FVG só nas sessões de Londres (7–10h UTC) e Nova Iorque (12–15h UTC).", "smc"),
+
+  S(10, "Cruzamento EMA", "A EMA 9 cruza a EMA 21.", "trend"),
+  S(11, "Pullback na Tendência", "Com a EMA50 acima da EMA200, o preço recua até à EMA21 e rejeita a favor da tendência.", "trend"),
+  S(12, "Supertrend", "O Supertrend (baseado no ATR) muda de direção.", "trend"),
+  S(13, "ADX + DI", "O +DI cruza o −DI com o ADX acima de 22 (tendência forte).", "trend"),
+  S(14, "MACD", "A linha MACD cruza a linha de sinal.", "trend"),
+  S(15, "Ichimoku", "A Tenkan cruza a Kijun com o preço fora da nuvem.", "trend"),
+  S(16, "Parabolic SAR", "O Parabolic SAR inverte.", "trend"),
+  S(17, "VWAP", "O preço cruza a VWAP móvel.", "trend"),
+
+  S(18, "Rompimento Donchian", "Fecho acima ou abaixo do canal das últimas 20 velas.", "breakout"),
+  S(19, "Canal de Keltner", "Fecho fora do canal (EMA ± ATR).", "breakout"),
+
+  S(20, "RSI Reversão", "O RSI sai das zonas 30 / 70.", "reversal"),
+  S(21, "Stoch RSI", "A linha %K cruza a %D ao sair da zona extrema.", "reversal"),
+  S(22, "Bandas de Bollinger", "O preço volta para dentro das bandas.", "reversal"),
+  S(23, "Williams %R", "Saída das zonas −80 / −20.", "reversal"),
+  S(24, "CCI", "O CCI sai de ±100.", "reversal"),
+
+  S(25, "Pin Bar", "Pavio longo de rejeição, com fecho no extremo oposto.", "candles"),
+  S(26, "Engolfo", "O corpo da vela engole todo o corpo da vela anterior.", "candles"),
+  S(27, "Inside Bar", "Rompimento da vela-mãe depois de uma inside bar.", "candles"),
+
+  S(28, "Combo plugins", "Os plugins que tens ligados têm de concordar na direção.", "combos"),
+  S(
+    29,
+    "Confluência ponderada",
+    "Votos das estratégias, dando mais peso às que mais acertaram no passado; pelo menos 2 votos e 55 pontos.",
+    "combos",
+  ),
+  S(
+    30,
+    "12 Confirmações",
+    "Entra quando pelo menos 10 de 12 confirmações concordam (o otimizador pode escolher 9, 10 ou 11).",
+    "combos",
+  ),
+  S(
+    31,
+    "Sniper 20",
+    "Entra quando pelo menos 16 de 20 confirmações concordam (14, 16 ou 18), com R:R de 5 ou 10.",
+    "combos",
+  ),
+];
+
+export const STRATEGY_COUNT = STRATEGIES.length;
+
+export const OPTIMIZER = {
+  stopAtr: [1, 1.5, 2, 3],
+  rr: [1.5, 2, 3],
+  filters: [
+    {
+      name: "Tendência EMA200",
+      rule: "Só compra acima da EMA200 e só vende abaixo. As 4 combinadas usam este filtro sempre.",
+    },
+    { name: "Timeframe maior", rule: "O timeframe acima tem de confirmar a direção." },
+    { name: "Filtro IA (opcional)", rule: "A IA aprova ou recusa cada entrada." },
+  ],
+  rule:
+    "Só entra nos robôs a combinação que passa a tua regra: acerto acima de 55% com pelo menos 6% de lucro, ou lucro acima de 25%.",
+};
+
+export function countByGroup(groupId) {
+  return STRATEGIES.filter((strategy) => strategy.group === groupId).length;
+}
