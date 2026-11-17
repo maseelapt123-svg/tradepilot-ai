@@ -130,6 +130,22 @@ function bestPair(bucket) {
   return best?.symbol ?? "—";
 }
 
+// O que a configuração realmente rende: só as séries onde deu lucro são usadas
+// pelos robôs e pelo simulador, por isso o lucro é composto apenas sobre elas.
+function usedProfit(bucket, datasets) {
+  let equity = 1;
+  let used = 0;
+  bucket.rows.forEach((row, index) => {
+    const dataset = datasets[index];
+    if (!dataset || row.trades < MIN_PAIR_TRADES) return;
+    const netPct = (row.equity - 1) * 100;
+    if (netPct <= 0) return;
+    equity *= row.equity;
+    used += 1;
+  });
+  return { netPct: Number(((equity - 1) * 100).toFixed(1)), targets: used };
+}
+
 // Todos os pares · timeframes onde a configuração escolhida deu lucro, do mais
 // lucrativo para o menos. Guardados em texto curto ("EURUSD|1h") e comprimidos
 // no registo (ver optimizer-format.js).
@@ -180,13 +196,15 @@ export async function runOptimizer() {
     });
   });
 
+  const combos = [];
   const results = STRATEGIES.map((strategy) => {
     let chosen = null;
     CONFIGS.forEach((config, configIndex) => {
       const bucket = buckets.get(`${strategy.n}|${configIndex}`);
       if (!bucket || !bucket.trades) return;
       const stats = summarize(bucket);
-      const candidate = { config, configIndex, stats, trades: bucket.trades, bucket };
+      const profit = usedProfit(bucket, datasets);
+      const candidate = { config, configIndex, stats, profit, trades: bucket.trades, bucket };
       if (!chosen) {
         chosen = candidate;
         return;
@@ -194,7 +212,7 @@ export async function runOptimizer() {
       const chosenValid = chosen.trades >= MIN_TRADES;
       const candidateValid = bucket.trades >= MIN_TRADES;
       if (candidateValid && !chosenValid) chosen = candidate;
-      else if (candidateValid && chosenValid && stats.netPct > chosen.stats.netPct) chosen = candidate;
+      else if (candidateValid === chosenValid && profit.netPct > chosen.profit.netPct) chosen = candidate;
       else if (!candidateValid && !chosenValid && bucket.trades > chosen.trades) chosen = candidate;
     });
 
@@ -215,12 +233,29 @@ export async function runOptimizer() {
     }
 
     const targets = profitableTargets(chosen.bucket, datasets);
+    chosen.bucket.rows.forEach((row, index) => {
+      const dataset = datasets[index];
+      if (!dataset || row.trades < MIN_PAIR_TRADES) return;
+      const netPct = (row.equity - 1) * 100;
+      if (netPct <= 0) return;
+      combos.push({
+        n: strategy.n,
+        name: strategy.name,
+        symbol: dataset.asset.symbol,
+        timeframe: dataset.timeframe,
+        trades: row.trades,
+        winRate: Number(((row.wins / row.trades) * 100).toFixed(1)),
+        netPct: Number(netPct.toFixed(1)),
+        config: `${chosen.config.stopAtr}× ATR · R:R ${chosen.config.rr}`,
+      });
+    });
     return {
       n: strategy.n,
       name: strategy.name,
       ...chosen.stats,
       config: `${chosen.config.stopAtr}× ATR · R:R ${chosen.config.rr}`,
       configIndex: chosen.configIndex,
+      usedPct: chosen.profit.netPct,
       pair: targets[0] ? targets[0].replace("|", " · ") : bestPair(chosen.bucket),
       targets,
       target_count: targets.length,
@@ -233,11 +268,13 @@ export async function runOptimizer() {
 
   const ranked = results.sort((a, b) => {
     if (a.approved !== b.approved) return a.approved ? -1 : 1;
-    return b.netPct - a.netPct;
+    return (b.usedPct ?? b.netPct) - (a.usedPct ?? a.netPct);
   });
 
   const approvedList = ranked.filter((item) => item.approved);
   const top = approvedList[0] ?? ranked[0];
+  combos.sort((a, b) => b.netPct - a.netPct);
+  const topCombos = combos.slice(0, 12);
   const liveShare = datasets.length
     ? Math.round((datasets.filter((dataset) => dataset.live).length / datasets.length) * 100)
     : 0;
@@ -260,6 +297,9 @@ export async function runOptimizer() {
     datasets: datasets.length,
     symbols: [...new Set(datasets.map((dataset) => dataset.asset.symbol))],
     timeframes: TIMEFRAMES,
+    combos: topCombos,
+    combos_total: combos.length,
+    best_combo: topCombos[0] ?? null,
     duration_ms: Date.now() - started,
     load_ms: loadMs,
     results: ranked,

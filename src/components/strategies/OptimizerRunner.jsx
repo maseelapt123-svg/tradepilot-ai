@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Bot, Loader2, Sparkles, Trophy } from "lucide-react";
 import OptimizerResultRow from "@/components/strategies/OptimizerResultRow";
+import ProfitLeaders from "@/components/strategies/ProfitLeaders";
 import { applyBestSetupFn, optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
 import { MARKETS } from "@/lib/markets";
 import { OPTIMIZER, STRATEGY_COUNT } from "@/lib/strategies";
@@ -96,6 +97,8 @@ export default function OptimizerRunner() {
               </div>
             </div>
           ) : null}
+
+          <ProfitLeaders combos={run.combos ?? []} total={run.combos_total ?? 0} />
 
           {run.liveShare < 100 ? (
             <p className="font-mono text-[9px] leading-relaxed text-muted-foreground">

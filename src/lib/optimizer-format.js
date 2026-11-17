@@ -27,7 +27,7 @@ function decodeBits(text) {
   return bits;
 }
 
-export function encodeResults(results, { symbols, timeframes }) {
+export function encodeResults(results, { symbols, timeframes, combos, combosTotal }) {
   const symbolIndex = new Map(symbols.map((symbol, index) => [symbol, index]));
   const timeframeIndex = new Map(timeframes.map((timeframe, index) => [timeframe, index]));
   const size = Math.ceil((symbols.length * timeframes.length) / 8);
@@ -57,7 +57,14 @@ export function encodeResults(results, { symbols, timeframes }) {
     return packed;
   });
 
-  return JSON.stringify({ v: 2, s: symbols, tf: timeframes, r: rows });
+  return JSON.stringify({
+    v: 2,
+    s: symbols,
+    tf: timeframes,
+    r: rows,
+    top: combos ?? [],
+    ct: combosTotal ?? (combos ?? []).length,
+  });
 }
 
 export function decodeResults(raw) {
@@ -65,10 +72,10 @@ export function decodeResults(raw) {
   try {
     parsed = JSON.parse(raw || "[]");
   } catch {
-    return { symbols: [], timeframes: [], results: [] };
+    return { symbols: [], timeframes: [], results: [], combos: [] };
   }
   // Corridas antigas: lista simples de setups com os alvos em texto.
-  if (Array.isArray(parsed)) return { symbols: [], timeframes: [], results: parsed };
+  if (Array.isArray(parsed)) return { symbols: [], timeframes: [], results: parsed, combos: [] };
 
   const symbols = parsed.s ?? [];
   const timeframes = parsed.tf ?? [];
@@ -96,5 +103,6 @@ export function decodeResults(raw) {
     };
   });
 
-  return { symbols, timeframes, results };
+  const combos = parsed.top ?? [];
+  return { symbols, timeframes, results, combos, combos_total: parsed.ct ?? combos.length };
 }

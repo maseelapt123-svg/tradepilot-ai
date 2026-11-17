@@ -407,7 +407,12 @@ export const optimizeAllSetupsFn = createServerFn({ method: "POST" })
       best: run.best?.label ?? "",
       duration_ms: run.duration_ms,
       live_share: run.liveShare,
-      results_json: encodeResults(run.results, { symbols: run.symbols, timeframes: run.timeframes }),
+      results_json: encodeResults(run.results, {
+        symbols: run.symbols,
+        timeframes: run.timeframes,
+        combos: run.combos,
+        combosTotal: run.combos_total,
+      }),
     });
     return { ...withoutTargets(run), id: saved.id };
   });
