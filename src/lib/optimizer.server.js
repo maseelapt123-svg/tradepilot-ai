@@ -38,7 +38,7 @@ async function mapLimit(items, limit, fn) {
 // Um "bucket" por (setup, config): estatísticas globais e uma linha por série
 // (par × timeframe), para depois se escolher onde a setup dá lucro.
 function emptyBucket() {
-  return { trades: 0, wins: 0, netR: 0, equity: 1, rows: new Map(), bySymbol: new Map() };
+  return { trades: 0, wins: 0, netR: 0, rows: new Map(), bySymbol: new Map() };
 }
 
 function pushTrade(bucket, index, symbol, r) {
@@ -46,13 +46,11 @@ function pushTrade(bucket, index, symbol, r) {
   bucket.trades += 1;
   if (value > 0) bucket.wins += 1;
   bucket.netR += value;
-  bucket.equity *= 1 + (value * RISK_PCT) / 100;
 
-  const row = bucket.rows.get(index) ?? { trades: 0, wins: 0, netR: 0, equity: 1 };
+  const row = bucket.rows.get(index) ?? { trades: 0, wins: 0, netR: 0 };
   row.trades += 1;
   if (value > 0) row.wins += 1;
   row.netR += value;
-  row.equity *= 1 + (value * RISK_PCT) / 100;
   bucket.rows.set(index, row);
 
   const symbolRow = bucket.bySymbol.get(symbol) ?? { trades: 0, netR: 0 };
@@ -114,11 +112,16 @@ function simulate(candles, atrValues, signals, config, onTrade) {
   }
 }
 
+// O resultado é medido por R por trade (expectância) e pela soma linear dos R,
+// nunca por juro composto: com milhares de trades o composto explode e a setup
+// que dispara mais vezes parece milhões de vezes melhor do que realmente é.
 function summarize(bucket) {
+  const { trades } = bucket;
   return {
-    trades: bucket.trades,
-    winRate: bucket.trades ? Number(((bucket.wins / bucket.trades) * 100).toFixed(1)) : 0,
-    netPct: Number(((bucket.equity - 1) * 100).toFixed(1)),
+    trades,
+    winRate: trades ? Number(((bucket.wins / trades) * 100).toFixed(1)) : 0,
+    netPct: Number((bucket.netR * RISK_PCT).toFixed(1)),
+    expectancy: trades ? Number((bucket.netR / trades).toFixed(3)) : 0,
   };
 }
 
@@ -133,17 +136,22 @@ function bestPair(bucket) {
 // O que a configuração realmente rende: só as séries onde deu lucro são usadas
 // pelos robôs e pelo simulador, por isso o lucro é composto apenas sobre elas.
 function usedProfit(bucket, datasets) {
-  let equity = 1;
+  let netR = 0;
+  let trades = 0;
   let used = 0;
   bucket.rows.forEach((row, index) => {
     const dataset = datasets[index];
     if (!dataset || row.trades < MIN_PAIR_TRADES) return;
-    const netPct = (row.equity - 1) * 100;
-    if (netPct <= 0) return;
-    equity *= row.equity;
+    if (row.netR <= 0) return;
+    netR += row.netR;
+    trades += row.trades;
     used += 1;
   });
-  return { netPct: Number(((equity - 1) * 100).toFixed(1)), targets: used };
+  return {
+    netPct: Number((netR * RISK_PCT).toFixed(1)),
+    expectancy: trades ? netR / trades : 0,
+    targets: used,
+  };
 }
 
 // Todos os pares · timeframes onde a configuração escolhida deu lucro, do mais
@@ -154,11 +162,10 @@ function profitableTargets(bucket, datasets) {
   bucket.rows.forEach((row, index) => {
     const dataset = datasets[index];
     if (!dataset || row.trades < MIN_PAIR_TRADES) return;
-    const netPct = (row.equity - 1) * 100;
-    if (netPct <= 0) return;
-    found.push({ key: `${dataset.asset.symbol}|${dataset.timeframe}`, netPct });
+    if (row.netR <= 0) return;
+    found.push({ key: `${dataset.asset.symbol}|${dataset.timeframe}`, netR: row.netR });
   });
-  found.sort((a, b) => b.netPct - a.netPct);
+  found.sort((a, b) => b.netR - a.netR);
   return found.map((item) => item.key);
 }
 
@@ -212,7 +219,7 @@ export async function runOptimizer() {
       const chosenValid = chosen.trades >= MIN_TRADES;
       const candidateValid = bucket.trades >= MIN_TRADES;
       if (candidateValid && !chosenValid) chosen = candidate;
-      else if (candidateValid === chosenValid && profit.netPct > chosen.profit.netPct) chosen = candidate;
+      else if (candidateValid === chosenValid && profit.expectancy > chosen.profit.expectancy) chosen = candidate;
       else if (!candidateValid && !chosenValid && bucket.trades > chosen.trades) chosen = candidate;
     });
 
@@ -236,8 +243,7 @@ export async function runOptimizer() {
     chosen.bucket.rows.forEach((row, index) => {
       const dataset = datasets[index];
       if (!dataset || row.trades < MIN_PAIR_TRADES) return;
-      const netPct = (row.equity - 1) * 100;
-      if (netPct <= 0) return;
+      if (row.netR <= 0) return;
       combos.push({
         n: strategy.n,
         name: strategy.name,
@@ -245,7 +251,7 @@ export async function runOptimizer() {
         timeframe: dataset.timeframe,
         trades: row.trades,
         winRate: Number(((row.wins / row.trades) * 100).toFixed(1)),
-        netPct: Number(netPct.toFixed(1)),
+        netPct: Number((row.netR * RISK_PCT).toFixed(1)),
         config: `${chosen.config.stopAtr}× ATR · R:R ${chosen.config.rr}`,
       });
     });
@@ -268,7 +274,7 @@ export async function runOptimizer() {
 
   const ranked = results.sort((a, b) => {
     if (a.approved !== b.approved) return a.approved ? -1 : 1;
-    return (b.usedPct ?? b.netPct) - (a.usedPct ?? a.netPct);
+    return (b.expectancy ?? 0) - (a.expectancy ?? 0) || (b.netPct ?? 0) - (a.netPct ?? 0);
   });
 
   const approvedList = ranked.filter((item) => item.approved);
