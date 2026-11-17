@@ -20,6 +20,16 @@ export const MARKETS = [
   { symbol: "NVDA", yahoo: "NVDA", name: "NVIDIA", market: "acoes", digits: 2, sample: { price: 126.4, change: 1.92 } },
   { symbol: "TSLA", yahoo: "TSLA", name: "Tesla", market: "acoes", digits: 2, sample: { price: 248.7, change: -2.14 } },
   { symbol: "META", yahoo: "META", name: "Meta Platforms", market: "acoes", digits: 2, sample: { price: 502.3, change: 1.05 } },
+  { symbol: "AUDUSD", yahoo: "AUDUSD=X", name: "Dólar Australiano / Dólar", market: "forex", digits: 4, sample: { price: 0.6584, change: 0.11 } },
+  { symbol: "USDCAD", yahoo: "USDCAD=X", name: "Dólar / Dólar Canadiano", market: "forex", digits: 4, sample: { price: 1.3718, change: -0.07 } },
+  { symbol: "EURJPY", yahoo: "EURJPY=X", name: "Euro / Iene", market: "forex", digits: 3, sample: { price: 164.25, change: 0.24 } },
+  { symbol: "GBPJPY", yahoo: "GBPJPY=X", name: "Libra / Iene", market: "forex", digits: 3, sample: { price: 190.42, change: 0.36 } },
+  { symbol: "XAGUSD", yahoo: "SI=F", name: "Prata", market: "forex", digits: 3, sample: { price: 30.84, change: 0.92 } },
+  { symbol: "BNBUSD", yahoo: "BNB-USD", binance: "BNBUSDT", name: "BNB", market: "cripto", digits: 2, sample: { price: 585.2, change: 1.14 } },
+  { symbol: "DOGEUSD", yahoo: "DOGE-USD", binance: "DOGEUSDT", name: "Dogecoin", market: "cripto", digits: 5, sample: { price: 0.34562, change: -2.41 } },
+  { symbol: "GER40", yahoo: "^GDAXI", name: "DAX 40", market: "indices", digits: 1, sample: { price: 18452.6, change: 0.28 } },
+  { symbol: "UK100", yahoo: "^FTSE", name: "FTSE 100", market: "indices", digits: 1, sample: { price: 8214.3, change: -0.16 } },
+  { symbol: "AMZN", yahoo: "AMZN", name: "Amazon", market: "acoes", digits: 2, sample: { price: 186.42, change: 0.64 } },
 ];
 
 export const MARKET_TABS = [

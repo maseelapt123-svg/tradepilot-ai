@@ -19,6 +19,7 @@ const TF_CONFIG = {
   "1h": { interval: "60m", range: "1mo", binance: "1h", bucket: 3_600_000 },
   "4h": { interval: "60m", range: "3mo", binance: "4h", aggregate: 4, bucket: 14_400_000 },
   "1d": { interval: "1d", range: "1y", binance: "1d", bucket: 86_400_000 },
+  "1w": { interval: "1wk", range: "5y", binance: "1w", bucket: 604_800_000 },
 };
 
 const HTF_MAP = {
@@ -112,7 +113,7 @@ function simulateCandles(asset, timeframe, count = 220) {
   const cfg = TF_CONFIG[timeframe] ?? TF_CONFIG["1h"];
   const seed = (asset.symbol + timeframe).split("").reduce((acc, ch) => acc + ch.charCodeAt(0) * 31, 7);
   const random = mulberry32(seed + Math.floor(Date.now() / 3_600_000));
-  const volatility = { "15m": 0.0016, "1h": 0.0035, "4h": 0.007, "1d": 0.013 }[timeframe] ?? 0.0035;
+  const volatility = { "15m": 0.0016, "1h": 0.0035, "4h": 0.007, "1d": 0.013, "1w": 0.028 }[timeframe] ?? 0.0035;
   const target = asset.sample?.price ?? 100;
   const drift = (random() - 0.45) * volatility * 0.4;
   const now = Date.now();

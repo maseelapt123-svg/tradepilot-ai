@@ -4,18 +4,34 @@ import { loadCandles } from "@/lib/market-data.server";
 import { buildContext, signalFor } from "@/lib/optimizer-rules.server";
 
 /**
- * Otimizador: testa as 31 estratégias em cada par e timeframe, com as grelhas de
- * stop (× ATR) e R:R do catálogo, e guarda a melhor combinação de cada setup.
+ * Otimizador: testa todas as estratégias do catálogo em cada par e timeframe, com
+ * as grelhas de stop (× ATR) e R:R, e guarda a melhor combinação de cada setup.
  * Risco fixo de 1% do capital por trade, como nos robôs.
  */
 
-const TIMEFRAMES = ["1h", "4h", "1d"];
+const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_TRADES = 8;
 const MAX_HOLD = 50;
 const WARMUP = 30;
+const CONCURRENCY = 6;
 
 const CONFIGS = OPTIMIZER.stopAtr.flatMap((stopAtr) => OPTIMIZER.rr.map((rr) => ({ stopAtr, rr })));
+
+// Carrega as séries com poucas ligações em paralelo (o Workers não gosta de 100 pedidos ao mesmo tempo).
+async function mapLimit(items, limit, fn) {
+  const output = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      output[index] = await fn(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return output;
+}
 
 function emptyBucket() {
   return { trades: 0, wins: 0, gain: 0, loss: 0, netR: 0, equity: 1, peak: 1, maxDD: 0, bySymbol: new Map() };
@@ -119,29 +135,28 @@ export async function runOptimizer() {
   const started = Date.now();
   const pairs = MARKETS.flatMap((asset) => TIMEFRAMES.map((timeframe) => ({ asset, timeframe })));
 
-  const loaded = await Promise.all(
-    pairs.map(async ({ asset, timeframe }) => {
-      try {
-        const { candles, live } = await loadCandles(asset, timeframe);
-        if (!candles || candles.length < 80) return null;
-        return { asset, timeframe, candles, live, ctx: buildContext(candles) };
-      } catch {
-        return null;
-      }
-    }),
-  );
+  const loaded = await mapLimit(pairs, CONCURRENCY, async ({ asset, timeframe }) => {
+    try {
+      const { candles, live } = await loadCandles(asset, timeframe);
+      if (!candles || candles.length < 80) return null;
+      return { asset, timeframe, candles, live, ctx: buildContext(candles) };
+    } catch {
+      return null;
+    }
+  });
   const datasets = loaded.filter(Boolean);
 
   const buckets = new Map();
   datasets.forEach((dataset) => {
-    const { candles, ctx, asset } = dataset;
+    const { candles, ctx, asset, timeframe } = dataset;
+    const label = `${asset.symbol} · ${timeframe}`;
     STRATEGIES.forEach((strategy) => {
       const signals = new Array(candles.length).fill(null);
       for (let i = WARMUP; i < candles.length; i += 1) signals[i] = signalFor(strategy.n, ctx, i);
       CONFIGS.forEach((config, index) => {
         const key = `${strategy.n}|${index}`;
         const bucket = buckets.get(key) ?? emptyBucket();
-        simulate(candles, ctx.atrValues, signals, config, (r) => pushTrade(bucket, asset.symbol, r));
+        simulate(candles, ctx.atrValues, signals, config, (r) => pushTrade(bucket, label, r));
         buckets.set(key, bucket);
       });
     });
@@ -208,7 +223,7 @@ export async function runOptimizer() {
 
   return {
     ran_at: new Date().toISOString(),
-    scope: `${STRATEGIES.length} estratégias × ${MARKETS.length} pares × ${TIMEFRAMES.length} timeframes`,
+    scope: `${STRATEGIES.length} estratégias × ${new Set(datasets.map((dataset) => dataset.asset.symbol)).size} pares × ${TIMEFRAMES.length} timeframes`,
     combinations: STRATEGIES.length * datasets.length * CONFIGS.length,
     approved: approvedList.length,
     best: top
@@ -219,6 +234,7 @@ export async function runOptimizer() {
         }
       : null,
     liveShare,
+    datasets: datasets.length,
     duration_ms: Date.now() - started,
     results: ranked,
   };

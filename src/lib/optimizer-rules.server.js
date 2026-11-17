@@ -263,8 +263,37 @@ export function buildContext(candles) {
   const e20 = ema(closes, 20);
   const atrKeltner = atrValues;
 
+  // Hora UTC e máximo/mínimo do dia UTC anterior (para as estratégias de sessão e diárias).
+  const hours = candles.map((candle) => new Date(candle.t).getUTCHours());
+  const dayKeys = candles.map((candle) => Math.floor(candle.t / 86_400_000));
+  const prevDayHigh = nanSeries(candles.length);
+  const prevDayLow = nanSeries(candles.length);
+  let dayStart = 0;
+  let lastHigh = Number.NaN;
+  let lastLow = Number.NaN;
+  while (dayStart < candles.length) {
+    let dayEnd = dayStart;
+    while (dayEnd + 1 < candles.length && dayKeys[dayEnd + 1] === dayKeys[dayStart]) dayEnd += 1;
+    for (let j = dayStart; j <= dayEnd; j += 1) {
+      prevDayHigh[j] = lastHigh;
+      prevDayLow[j] = lastLow;
+    }
+    let high = -Infinity;
+    let low = Infinity;
+    for (let j = dayStart; j <= dayEnd; j += 1) {
+      if (highs[j] > high) high = highs[j];
+      if (lows[j] < low) low = lows[j];
+    }
+    lastHigh = high;
+    lastLow = low;
+    dayStart = dayEnd + 1;
+  }
+
   return {
     candles,
+    hours,
+    prevDayHigh,
+    prevDayLow,
     closes,
     opens,
     highs,
@@ -657,6 +686,146 @@ const RULES = [
     const { bull, bear } = countVotes(votes, 20);
     if (bull >= 15) return "long";
     if (bear >= 15) return "short";
+    return null;
+  },
+  // 32 · SMC · Premium / Discount
+  (ctx, i) => {
+    const { highs, lows, closes } = ctx;
+    const high = rollingExtreme(highs, i - 1, 30, true);
+    const low = rollingExtreme(lows, i - 1, 30, false);
+    const range = high - low;
+    if (!(range > 0)) return null;
+    const position = (closes[i] - low) / range;
+    const minLow = rollingExtreme(lows, i - 1, 10, false);
+    const maxHigh = rollingExtreme(highs, i - 1, 10, true);
+    if (position <= 0.45 && lows[i] < minLow && closes[i] > minLow) return "long";
+    if (position >= 0.55 && highs[i] > maxHigh && closes[i] < maxHigh) return "short";
+    return null;
+  },
+  // 33 · SMC · Silver Bullet (FVG das 10–11h UTC)
+  (ctx, i) => {
+    const hour = ctx.hours[i];
+    if (hour !== 10 && hour !== 11) return null;
+    return RULES[1](ctx, i);
+  },
+  // 34 · SMC · Judas Swing (varredura na abertura de Londres)
+  (ctx, i) => {
+    const hour = ctx.hours[i];
+    if (hour < 7 || hour > 10) return null;
+    const dir = sweepDir(ctx, i);
+    return dir === "neutral" ? null : dir;
+  },
+  // 35 · Rompimento do dia anterior
+  (ctx, i) => {
+    const { closes, opens, prevDayHigh, prevDayLow } = ctx;
+    const high = prevDayHigh[i];
+    const low = prevDayLow[i];
+    if (!Number.isFinite(high) || !Number.isFinite(low)) return null;
+    if (closes[i] > high && closes[i - 1] <= high && closes[i] > opens[i]) return "long";
+    if (closes[i] < low && closes[i - 1] >= low && closes[i] < opens[i]) return "short";
+    return null;
+  },
+  // 36 · Donchian 55
+  (ctx, i) => {
+    const { closes, highs, lows } = ctx;
+    if (closes[i] > rollingExtreme(highs, i - 1, 55, true)) return "long";
+    if (closes[i] < rollingExtreme(lows, i - 1, 55, false)) return "short";
+    return null;
+  },
+  // 37 · Rompimento de volatilidade (ATR)
+  (ctx, i) => {
+    const { closes, atrValues } = ctx;
+    const atr = atrValues[i];
+    if (!(atr > 0)) return null;
+    const move = closes[i] - closes[i - 1];
+    if (move > atr * 1.2) return "long";
+    if (move < -atr * 1.2) return "short";
+    return null;
+  },
+  // 38 · Tripla EMA alinhada
+  (ctx, i) => {
+    const { closes, e9, e21, e50 } = ctx;
+    if (e9[i] > e21[i] && e21[i] > e50[i] && closes[i] > e9[i] && closes[i - 1] <= e9[i - 1]) return "long";
+    if (e9[i] < e21[i] && e21[i] < e50[i] && closes[i] < e9[i] && closes[i - 1] >= e9[i - 1]) return "short";
+    return null;
+  },
+  // 39 · Momentum ROC
+  (ctx, i) => {
+    const { closes, adx } = ctx;
+    if (!(adx[i] > 20)) return null;
+    const roc = closes[i] / closes[i - 10] - 1;
+    const previous = closes[i - 1] / closes[i - 11] - 1;
+    if (previous <= 0 && roc > 0) return "long";
+    if (previous >= 0 && roc < 0) return "short";
+    return null;
+  },
+  // 40 · Divergência RSI
+  (ctx, i) => {
+    const { highs, lows, rsi } = ctx;
+    const window = 14;
+    let previousLow = Infinity;
+    let previousLowIndex = -1;
+    for (let j = i - window; j <= i - 1; j += 1) {
+      if (Number.isNaN(lows[j])) continue;
+      if (lows[j] < previousLow) {
+        previousLow = lows[j];
+        previousLowIndex = j;
+      }
+    }
+    if (
+      previousLowIndex > 0 &&
+      lows[i] <= previousLow * 1.0005 &&
+      rsi[i] < 50 &&
+      rsi[i] > rsi[previousLowIndex] + 1.5
+    ) {
+      return "long";
+    }
+    let previousHigh = -Infinity;
+    let previousHighIndex = -1;
+    for (let j = i - window; j <= i - 1; j += 1) {
+      if (Number.isNaN(highs[j])) continue;
+      if (highs[j] > previousHigh) {
+        previousHigh = highs[j];
+        previousHighIndex = j;
+      }
+    }
+    if (
+      previousHighIndex > 0 &&
+      highs[i] >= previousHigh * 0.9995 &&
+      rsi[i] > 50 &&
+      rsi[i] < rsi[previousHighIndex] - 1.5
+    ) {
+      return "short";
+    }
+    return null;
+  },
+  // 41 · Três soldados / três corvos
+  (ctx, i) => {
+    const { candles } = ctx;
+    const first = candles[i - 2];
+    const second = candles[i - 1];
+    const third = candles[i];
+    const range = Math.max(third.h - third.l, 1e-9);
+    if (
+      first.c > first.o &&
+      second.c > second.o &&
+      third.c > third.o &&
+      second.c > first.c &&
+      third.c > second.c &&
+      third.h - third.c < range * 0.3
+    ) {
+      return "long";
+    }
+    if (
+      first.c < first.o &&
+      second.c < second.o &&
+      third.c < third.o &&
+      second.c < first.c &&
+      third.c < second.c &&
+      third.c - third.l < range * 0.3
+    ) {
+      return "short";
+    }
     return null;
   },
 ];

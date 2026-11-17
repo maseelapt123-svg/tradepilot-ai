@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { Loader2, Sparkles, Trophy } from "lucide-react";
 import OptimizerResultRow from "@/components/strategies/OptimizerResultRow";
 import { optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
+import { MARKETS } from "@/lib/markets";
+import { OPTIMIZER, STRATEGY_COUNT } from "@/lib/strategies";
 import { fmtDate, fmtPct, fmtTime } from "@/lib/format";
 
 export default function OptimizerRunner() {
@@ -39,7 +41,8 @@ export default function OptimizerRunner() {
       </div>
 
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        Corre as 31 estratégias em cada par e timeframe, testa stop e R:R e fica só com o que passa a tua regra.
+        Corre as {STRATEGY_COUNT} estratégias nos {MARKETS.length} pares e {OPTIMIZER.timeframes.length} timeframes, testa
+        stop e R:R e fica só com o que passa a tua regra.
       </p>
 
       <button
@@ -51,7 +54,7 @@ export default function OptimizerRunner() {
         {mutation.isPending ? (
           <>
             <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2.2} />
-            A testar as 31 estratégias…
+            A testar as {STRATEGY_COUNT} estratégias…
           </>
         ) : (
           <>
@@ -64,7 +67,7 @@ export default function OptimizerRunner() {
       {run ? (
         <div className="mt-3 space-y-3">
           <div className="grid grid-cols-3 gap-2 border-t border-border/60 pt-3">
-            <Metric label="Aprovadas" value={`${run.approved}/31`} tone="text-primary" />
+            <Metric label="Aprovadas" value={`${run.approved}/${STRATEGY_COUNT}`} tone="text-primary" />
             <Metric label="Combinações" value={Number(run.combinations ?? 0).toLocaleString("pt-PT")} />
             <Metric label="Duração" value={`${((run.duration_ms ?? 0) / 1000).toFixed(1)}s`} />
           </div>

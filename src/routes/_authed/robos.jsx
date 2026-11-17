@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import RobotConfigCard from "@/components/robots/RobotConfigCard";
 import ScanPanel from "@/components/robots/ScanPanel";
 import { getPortfolio } from "@/lib/server-fns";
+import { STRATEGY_COUNT } from "@/lib/strategies";
 
 export const Route = createFileRoute("/_authed/robos")({
   head: () => ({ meta: [{ title: "Robôs · Meridian" }] }),
@@ -45,7 +46,7 @@ function RobotsScreen() {
       <p className="px-1 font-mono text-[9.5px] leading-relaxed text-muted-foreground">
         Os robôs executam sobre a conta simulada.{" "}
         <Link to="/estrategias" className="text-primary hover:underline">
-          Ver as 31 estratégias e a regra do otimizador
+          Ver as {STRATEGY_COUNT} estratégias e a regra do otimizador
         </Link>
         .
       </p>

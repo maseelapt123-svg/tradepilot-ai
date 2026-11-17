@@ -91,11 +91,37 @@ export const STRATEGIES = [
     "Entra quando pelo menos 16 de 20 confirmações concordam (14, 16 ou 18), com R:R de 5 ou 10.",
     "combos",
   ),
+
+  S(
+    32,
+    "SMC · Premium / Discount",
+    "Compra só na metade inferior do range (desconto) e vende na superior (prémio), depois de varrer liquidez e fechar de volta.",
+    "smc",
+  ),
+  S(33, "SMC · Silver Bullet", "Reteste de um FVG das 10h às 11h59 UTC, a favor da estrutura.", "smc"),
+  S(34, "SMC · Judas Swing", "Varredura do extremo da abertura de Londres (7h–10h UTC) seguida de reversão.", "smc"),
+
+  S(35, "Rompimento do Dia Anterior", "Fecho acima do máximo ou abaixo do mínimo do dia anterior.", "breakout"),
+  S(36, "Donchian 55", "Fecho fora do canal das últimas 55 velas.", "breakout"),
+  S(37, "Rompimento de Volatilidade", "Movimento maior que 1,2× o ATR numa única vela, a favor do impulso.", "breakout"),
+
+  S(38, "Tripla EMA Alinhada", "EMA 9 acima da 21 e a 21 acima da 50, com o preço a recuperar a EMA 9.", "trend"),
+  S(39, "Momentum ROC", "O momentum de 10 velas cruza zero com o ADX acima de 20.", "trend"),
+
+  S(40, "Divergência RSI", "O preço faz um novo extremo e o RSI não o acompanha.", "reversal"),
+
+  S(
+    41,
+    "Três Soldados / Corvos",
+    "Três velas seguidas na mesma direção, com fechos progressivos e pouco pavio no fecho.",
+    "candles",
+  ),
 ];
 
 export const STRATEGY_COUNT = STRATEGIES.length;
 
 export const OPTIMIZER = {
+  timeframes: ["15m", "1h", "4h", "1d", "1w"],
   stopAtr: [1, 1.5, 2, 3],
   rr: [1.5, 2, 3],
   filters: [
