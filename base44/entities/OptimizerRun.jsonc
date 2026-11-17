@@ -1,0 +1,75 @@
+{
+  "name": "OptimizerRun",
+  "type": "object",
+  "properties": {
+    "ran_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "scope": {
+      "type": "string"
+    },
+    "combinations": {
+      "type": "number"
+    },
+    "approved": {
+      "type": "number"
+    },
+    "best": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "number"
+    },
+    "live_share": {
+      "type": "number"
+    },
+    "results_json": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ran_at"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

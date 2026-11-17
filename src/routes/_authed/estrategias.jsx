@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import StrategyGroupCard from "@/components/strategies/StrategyGroupCard";
 import OptimizerCard from "@/components/strategies/OptimizerCard";
+import OptimizerRunner from "@/components/strategies/OptimizerRunner";
 import { STRATEGIES, STRATEGY_COUNT, STRATEGY_GROUPS } from "@/lib/strategies";
 
 export const Route = createFileRoute("/_authed/estrategias")({
@@ -46,6 +47,8 @@ function StrategiesScreen() {
       </div>
 
       <OptimizerCard />
+
+      <OptimizerRunner />
 
       <div className="space-y-3">
         {groups.map((group) => (

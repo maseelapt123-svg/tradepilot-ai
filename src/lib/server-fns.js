@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { MARKETS, getMarket } from "@/lib/markets";
 import { loadQuotes, loadQuoteMap, loadSignalBundle } from "@/lib/market-data.server";
+import { runOptimizer } from "@/lib/optimizer.server";
 import {
   STARTING_BALANCE,
   ensurePortfolio,
@@ -352,4 +353,39 @@ export const scanPairsFn = createServerFn({ method: "POST" })
     );
     const results = bundles.filter(Boolean).map((b) => b.signal);
     return { results: results.sort((a, b) => b.sniper - a.sniper), count: results.length };
+  });
+
+function parseRun(row) {
+  let results = [];
+  try {
+    results = JSON.parse(row.results_json || "[]");
+  } catch {
+    results = [];
+  }
+  return { ...row, results };
+}
+
+export const optimizeAllSetupsFn = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const sdk = context.getBase44();
+    const run = await runOptimizer();
+    const saved = await sdk.entities.OptimizerRun.create({
+      ran_at: run.ran_at,
+      scope: run.scope,
+      combinations: run.combinations,
+      approved: run.approved,
+      best: run.best?.label ?? "",
+      duration_ms: run.duration_ms,
+      live_share: run.liveShare,
+      results_json: JSON.stringify(run.results),
+    });
+    return { ...run, id: saved.id };
+  });
+
+export const getLastOptimizerRunFn = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const rows = await context.getBase44().entities.OptimizerRun.list("-created_date", 1);
+    return rows.length ? parseRun(rows[0]) : null;
   });

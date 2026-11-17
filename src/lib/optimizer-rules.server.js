@@ -1,0 +1,669 @@
+import { ema } from "@/lib/indicators";
+
+/**
+ * Séries técnicas e regras de entrada usadas pelo otimizador.
+ * Cada regra recebe o contexto do par/timeframe e o índice da vela,
+ * e devolve "long", "short" ou null — só com velas já fechadas.
+ */
+
+const nanSeries = (length) => new Array(length).fill(Number.NaN);
+
+function rsiSeries(closes, period = 14) {
+  const out = nanSeries(closes.length);
+  let gain = 0;
+  let loss = 0;
+  for (let i = 1; i < closes.length; i += 1) {
+    const diff = closes[i] - closes[i - 1];
+    const up = diff > 0 ? diff : 0;
+    const down = diff < 0 ? -diff : 0;
+    if (i <= period) {
+      gain += up;
+      loss += down;
+      if (i === period) {
+        gain /= period;
+        loss /= period;
+        out[i] = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+      }
+    } else {
+      gain = (gain * (period - 1) + up) / period;
+      loss = (loss * (period - 1) + down) / period;
+      out[i] = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+    }
+  }
+  return out;
+}
+
+function atrSeries(candles, period = 14) {
+  const out = nanSeries(candles.length);
+  let sum = 0;
+  for (let i = 1; i < candles.length; i += 1) {
+    const c = candles[i];
+    const p = candles[i - 1];
+    const tr = Math.max(c.h - c.l, Math.abs(c.h - p.c), Math.abs(c.l - p.c));
+    if (i <= period) {
+      sum += tr;
+      if (i === period) out[i] = sum / period;
+    } else {
+      out[i] = ((Number.isNaN(out[i - 1]) ? tr : out[i - 1]) * (period - 1) + tr) / period;
+    }
+  }
+  return out;
+}
+
+function bollinger(closes, period = 20, mult = 2) {
+  const mid = nanSeries(closes.length);
+  const upper = nanSeries(closes.length);
+  const lower = nanSeries(closes.length);
+  for (let i = period - 1; i < closes.length; i += 1) {
+    const slice = closes.slice(i - period + 1, i + 1);
+    const mean = slice.reduce((sum, v) => sum + v, 0) / period;
+    const variance = slice.reduce((sum, v) => sum + (v - mean) ** 2, 0) / period;
+    const dev = Math.sqrt(variance);
+    mid[i] = mean;
+    upper[i] = mean + dev * mult;
+    lower[i] = mean - dev * mult;
+  }
+  return { mid, upper, lower };
+}
+
+function stochSeries(candles, period = 14) {
+  const k = nanSeries(candles.length);
+  for (let i = period - 1; i < candles.length; i += 1) {
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let j = i - period + 1; j <= i; j += 1) {
+      if (candles[j].h > hi) hi = candles[j].h;
+      if (candles[j].l < lo) lo = candles[j].l;
+    }
+    k[i] = hi === lo ? 50 : ((candles[i].c - lo) / (hi - lo)) * 100;
+  }
+  const d = nanSeries(candles.length);
+  for (let i = 2; i < candles.length; i += 1) {
+    if (Number.isNaN(k[i]) || Number.isNaN(k[i - 1]) || Number.isNaN(k[i - 2])) continue;
+    d[i] = (k[i] + k[i - 1] + k[i - 2]) / 3;
+  }
+  return { k, d };
+}
+
+function williamsSeries(candles, period = 14) {
+  const out = nanSeries(candles.length);
+  for (let i = period - 1; i < candles.length; i += 1) {
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let j = i - period + 1; j <= i; j += 1) {
+      if (candles[j].h > hi) hi = candles[j].h;
+      if (candles[j].l < lo) lo = candles[j].l;
+    }
+    out[i] = hi === lo ? -50 : ((hi - candles[i].c) / (hi - lo)) * -100;
+  }
+  return out;
+}
+
+function cciSeries(candles, period = 20) {
+  const out = nanSeries(candles.length);
+  const typical = candles.map((c) => (c.h + c.l + c.c) / 3);
+  for (let i = period - 1; i < candles.length; i += 1) {
+    const slice = typical.slice(i - period + 1, i + 1);
+    const mean = slice.reduce((sum, v) => sum + v, 0) / period;
+    const dev = slice.reduce((sum, v) => sum + Math.abs(v - mean), 0) / period;
+    out[i] = dev === 0 ? 0 : (typical[i] - mean) / (0.015 * dev);
+  }
+  return out;
+}
+
+function supertrendDir(candles, atrValues, mult = 3) {
+  const out = nanSeries(candles.length);
+  let dir = 1;
+  let upper = Number.NaN;
+  let lower = Number.NaN;
+  for (let i = 1; i < candles.length; i += 1) {
+    const a = atrValues[i];
+    if (Number.isNaN(a)) continue;
+    const mid = (candles[i].h + candles[i].l) / 2;
+    let up = mid + mult * a;
+    let low = mid - mult * a;
+    if (!Number.isNaN(upper) && (up > upper || candles[i - 1].c < upper)) up = Math.min(up, upper);
+    if (!Number.isNaN(lower) && (low < lower || candles[i - 1].c > lower)) low = Math.max(low, lower);
+    if (dir > 0 && candles[i].c < low) dir = -1;
+    else if (dir < 0 && candles[i].c > up) dir = 1;
+    upper = up;
+    lower = low;
+    out[i] = dir;
+  }
+  return out;
+}
+
+function psarSeries(candles, step = 0.02, max = 0.2) {
+  const out = nanSeries(candles.length);
+  if (candles.length < 3) return out;
+  let bull = candles[1].c > candles[0].c;
+  let sar = bull ? Math.min(candles[0].l, candles[1].l) : Math.max(candles[0].h, candles[1].h);
+  let extreme = bull ? Math.max(candles[0].h, candles[1].h) : Math.min(candles[0].l, candles[1].l);
+  let af = step;
+  out[1] = sar;
+  for (let i = 2; i < candles.length; i += 1) {
+    const c = candles[i];
+    sar += af * (extreme - sar);
+    if (bull) {
+      if (c.l < sar) {
+        bull = false;
+        sar = extreme;
+        extreme = c.l;
+        af = step;
+      } else if (c.h > extreme) {
+        extreme = c.h;
+        af = Math.min(max, af + step);
+      }
+    } else if (c.h > sar) {
+      bull = true;
+      sar = extreme;
+      extreme = c.h;
+      af = step;
+    } else if (c.l < extreme) {
+      extreme = c.l;
+      af = Math.min(max, af + step);
+    }
+    out[i] = sar;
+  }
+  return out;
+}
+
+function adxSeries(candles, period = 14) {
+  const length = candles.length;
+  const adx = nanSeries(length);
+  const diPlus = nanSeries(length);
+  const diMinus = nanSeries(length);
+  let trS = 0;
+  let plusS = 0;
+  let minusS = 0;
+  let adxValue = Number.NaN;
+  for (let i = 1; i < length; i += 1) {
+    const c = candles[i];
+    const p = candles[i - 1];
+    const upMove = c.h - p.h;
+    const downMove = p.l - c.l;
+    const plus = upMove > downMove && upMove > 0 ? upMove : 0;
+    const minus = downMove > upMove && downMove > 0 ? downMove : 0;
+    const tr = Math.max(c.h - c.l, Math.abs(c.h - p.c), Math.abs(c.l - p.c));
+    if (i <= period) {
+      trS += tr;
+      plusS += plus;
+      minusS += minus;
+      if (i < period) continue;
+    } else {
+      trS = trS - trS / period + tr;
+      plusS = plusS - plusS / period + plus;
+      minusS = minusS - minusS / period + minus;
+    }
+    diPlus[i] = trS ? (100 * plusS) / trS : 0;
+    diMinus[i] = trS ? (100 * minusS) / trS : 0;
+    const sum = diPlus[i] + diMinus[i];
+    const dx = sum ? (100 * Math.abs(diPlus[i] - diMinus[i])) / sum : 0;
+    adxValue = Number.isNaN(adxValue) ? dx : (adxValue * (period - 1) + dx) / period;
+    adx[i] = adxValue;
+  }
+  return { adx, diPlus, diMinus };
+}
+
+function rollingExtreme(values, end, length, pickMax) {
+  let best = pickMax ? -Infinity : Infinity;
+  for (let i = Math.max(1, end - length + 1); i <= end; i += 1) {
+    const value = values[i];
+    if (Number.isNaN(value)) continue;
+    if (pickMax ? value > best : value < best) best = value;
+  }
+  if (best === Infinity || best === -Infinity) return Number.NaN;
+  return best;
+}
+
+function rollingMean(values, end, length) {
+  let sum = 0;
+  let count = 0;
+  for (let i = Math.max(0, end - length + 1); i <= end; i += 1) {
+    if (Number.isNaN(values[i])) continue;
+    sum += values[i];
+    count += 1;
+  }
+  return count ? sum / count : Number.NaN;
+}
+
+function vwapSeries(candles, period = 20) {
+  const out = nanSeries(candles.length);
+  for (let i = 0; i < candles.length; i += 1) {
+    let sumPV = 0;
+    let sumV = 0;
+    let sumP = 0;
+    let count = 0;
+    for (let j = Math.max(0, i - period + 1); j <= i; j += 1) {
+      const c = candles[j];
+      const typical = (c.h + c.l + c.c) / 3;
+      sumPV += typical * (c.v || 0);
+      sumV += c.v || 0;
+      sumP += typical;
+      count += 1;
+    }
+    out[i] = sumV > 0 ? sumPV / sumV : sumP / (count || 1);
+  }
+  return out;
+}
+
+export function buildContext(candles) {
+  const closes = candles.map((c) => c.c);
+  const opens = candles.map((c) => c.o);
+  const highs = candles.map((c) => c.h);
+  const lows = candles.map((c) => c.l);
+  const vols = candles.map((c) => c.v || 0);
+  const atrValues = atrSeries(candles);
+  const e12 = ema(closes, 12);
+  const e26 = ema(closes, 26);
+  const macd = e12.map((value, i) => value - e26[i]);
+  const { adx, diPlus, diMinus } = adxSeries(candles);
+  const boll = bollinger(closes);
+  const stoch = stochSeries(candles);
+  const e20 = ema(closes, 20);
+  const atrKeltner = atrValues;
+
+  return {
+    candles,
+    closes,
+    opens,
+    highs,
+    lows,
+    vols,
+    atrValues,
+    e9: ema(closes, 9),
+    e20,
+    e21: ema(closes, 21),
+    e50: ema(closes, 50),
+    e200: ema(closes, 200),
+    rsi: rsiSeries(closes),
+    macd,
+    macdSignal: ema(macd, 9),
+    boll,
+    keltner: {
+      mid: e20,
+      upper: e20.map((value, i) => value + (Number.isNaN(atrKeltner[i]) ? 0 : atrKeltner[i] * 1.5)),
+      lower: e20.map((value, i) => value - (Number.isNaN(atrKeltner[i]) ? 0 : atrKeltner[i] * 1.5)),
+    },
+    stoch,
+    williams: williamsSeries(candles),
+    cci: cciSeries(candles),
+    adx,
+    diPlus,
+    diMinus,
+    supertrend: supertrendDir(candles, atrValues),
+    psar: psarSeries(candles),
+    ichimoku: {
+      tenkan: highs.map((_, i) => (rollingExtreme(highs, i, 9, true) + rollingExtreme(lows, i, 9, false)) / 2),
+      kijun: highs.map((_, i) => (rollingExtreme(highs, i, 26, true) + rollingExtreme(lows, i, 26, false)) / 2),
+      spanA: highs.map((_, i) => {
+        const t = (rollingExtreme(highs, i, 9, true) + rollingExtreme(lows, i, 9, false)) / 2;
+        const k = (rollingExtreme(highs, i, 26, true) + rollingExtreme(lows, i, 26, false)) / 2;
+        return (t + k) / 2;
+      }),
+      spanB: highs.map((_, i) => (rollingExtreme(highs, i, 52, true) + rollingExtreme(lows, i, 52, false)) / 2),
+    },
+    vwap: vwapSeries(candles),
+    mean20: closes.map((_, i) => rollingMean(closes, i, 20)),
+    sma20Volume: vols.map((_, i) => rollingMean(vols, i, 20)),
+  };
+}
+
+function recentBlock(ctx, i) {
+  const { candles, atrValues } = ctx;
+  const price = candles[i].c;
+  const atr = atrValues[i] || price * 0.005;
+  for (let j = i - 2; j >= Math.max(1, i - 7); j -= 1) {
+    const c = candles[j];
+    if (c.c < c.o && price >= c.l && price <= c.h + atr * 0.4) return "bull";
+    if (c.c > c.o && price <= c.h && price >= c.l - atr * 0.4) return "bear";
+  }
+  return "neutral";
+}
+
+function sweepDir(ctx, i) {
+  const { highs, lows, closes } = ctx;
+  const maxHigh = rollingExtreme(highs, i - 1, 15, true);
+  const minLow = rollingExtreme(lows, i - 1, 15, false);
+  if (lows[i] < minLow && closes[i] > minLow) return "bull";
+  if (highs[i] > maxHigh && closes[i] < maxHigh) return "bear";
+  return "neutral";
+}
+
+function patternDir(ctx, i) {
+  const { candles } = ctx;
+  const c = candles[i];
+  const p = candles[i - 1];
+  if (!p) return "neutral";
+  const body = Math.abs(c.c - c.o);
+  const range = Math.max(c.h - c.l, 1e-9);
+  const lowerWick = Math.min(c.o, c.c) - c.l;
+  const upperWick = c.h - Math.max(c.o, c.c);
+  if (p.c < p.o && c.c > c.o && c.c > p.o && c.o < p.c) return "bull";
+  if (p.c > p.o && c.c < c.o && c.c < p.o && c.o > p.c) return "bear";
+  if (lowerWick > body * 2 && lowerWick > range * 0.45) return "bull";
+  if (upperWick > body * 2 && upperWick > range * 0.45) return "bear";
+  return "neutral";
+}
+
+function fvgDir(ctx, i) {
+  const { candles } = ctx;
+  for (let j = i; j >= Math.max(2, i - 4); j -= 1) {
+    if (candles[j - 1].l > candles[j - 2].h) return candles[i].c > candles[j - 1].l * 0.999 ? "bull" : "neutral";
+    if (candles[j - 1].h < candles[j - 2].l) return candles[i].c < candles[j - 1].h * 1.001 ? "bear" : "neutral";
+  }
+  return "neutral";
+}
+
+function voteDirection(ctx, i) {
+  const { closes, opens, vwap, rsi, e9, e20, e21, e50, e200, mean20, adx, vols, sma20Volume, atrValues, highs, lows } =
+    ctx;
+  const price = closes[i];
+  const atr = atrValues[i] || price * 0.005;
+  const range = Math.max(highs[i] - lows[i], 1e-9);
+  const closePosition = (price - lows[i]) / range;
+  const maxHigh = rollingExtreme(highs, i - 1, 10, true);
+  const minLow = rollingExtreme(lows, i - 1, 10, false);
+
+  return [
+    e20[i] > e50[i] ? "bull" : e20[i] < e50[i] ? "bear" : "neutral",
+    e50[i] > e50[i - 10] ? "bull" : "bear",
+    e50[i] > e200[i] ? "bull" : "bear",
+    e9[i] > e21[i] ? "bull" : "bear",
+    price > vwap[i] ? "bull" : "bear",
+    rsi[i] > 52 ? "bull" : rsi[i] < 48 ? "bear" : "neutral",
+    price > closes[i - 5] ? "bull" : "bear",
+    recentBlock(ctx, i),
+    sweepDir(ctx, i),
+    patternDir(ctx, i),
+    (vols[i] || 0) > (sma20Volume[i] || 0) * 1.05 ? (closes[i] >= opens[i] ? "bull" : "bear") : "neutral",
+    price - minLow < atr * 0.8 ? "bull" : maxHigh - price < atr * 0.8 ? "bear" : "neutral",
+    e20[i] > e20[i - 3] ? "bull" : "bear",
+    atrValues[i] > atrValues[i - 20] ? (e20[i] > e50[i] ? "bull" : "bear") : "neutral",
+    closePosition > 0.66 ? "bull" : closePosition < 0.34 ? "bear" : "neutral",
+    fvgDir(ctx, i),
+    rsi[i] > 50 && rsi[i] < 70 ? "bull" : rsi[i] < 50 && rsi[i] > 30 ? "bear" : "neutral",
+    price > mean20[i] ? "bull" : "bear",
+    Math.abs(price - vwap[i]) < atr * 1.6 ? (price > vwap[i] ? "bull" : "bear") : "neutral",
+    maxHigh - price > atr * 1.5 ? "bull" : price - minLow > atr * 1.5 ? "bear" : "neutral",
+  ].concat(adx[i] > 22 ? [e20[i] > e50[i] ? "bull" : "bear"] : ["neutral"]);
+}
+
+function countVotes(votes, max) {
+  const slice = votes.slice(0, max);
+  return {
+    bull: slice.filter((vote) => vote === "bull").length,
+    bear: slice.filter((vote) => vote === "bear").length,
+  };
+}
+
+const RULES = [
+  // 1 · Smart Money — reteste de order block
+  (ctx, i) => {
+    const { candles } = ctx;
+    for (let j = i - 2; j >= Math.max(1, i - 7); j -= 1) {
+      const a = candles[j];
+      const b = candles[j + 1];
+      if (a.c < a.o && b.c > b.o && b.c > a.h && candles[i].l <= a.h && candles[i].c > a.h) return "long";
+      if (a.c > a.o && b.c < b.o && b.c < a.l && candles[i].h >= a.l && candles[i].c < a.l) return "short";
+    }
+    return null;
+  },
+  // 2 · Fair Value Gap
+  (ctx, i) => {
+    const { candles } = ctx;
+    for (let k = i - 1; k >= Math.max(2, i - 6); k -= 1) {
+      if (candles[k].l > candles[k - 2].h && candles[i].l <= candles[k].l && candles[i].c > candles[k].l) return "long";
+      if (candles[k].h < candles[k - 2].l && candles[i].h >= candles[k].h && candles[i].c < candles[k].h) return "short";
+    }
+    return null;
+  },
+  // 3 · Varrimento de liquidez
+  (ctx, i) => {
+    const dir = sweepDir(ctx, i);
+    return dir === "neutral" ? null : dir;
+  },
+  // 4 · CHoCH
+  (ctx, i) => {
+    const { closes, highs, lows, e9, e21 } = ctx;
+    const maxHigh = rollingExtreme(highs, i - 1, 10, true);
+    const minLow = rollingExtreme(lows, i - 1, 10, false);
+    if (e9[i - 1] < e21[i - 1] && closes[i] > maxHigh) return "long";
+    if (e9[i - 1] > e21[i - 1] && closes[i] < minLow) return "short";
+    return null;
+  },
+  // 5 · OTE (retração 62–79%)
+  (ctx, i) => {
+    const { closes, opens, highs, lows } = ctx;
+    const high = rollingExtreme(highs, i - 1, 20, true);
+    const low = rollingExtreme(lows, i - 1, 20, false);
+    const range = high - low;
+    if (!(range > 0)) return null;
+    const position = (closes[i] - low) / range;
+    if (position <= 0.38 && position >= 0.2 && closes[i] > opens[i]) return "long";
+    if (position >= 0.62 && position <= 0.8 && closes[i] < opens[i]) return "short";
+    return null;
+  },
+  // 6 · Breaker block
+  (ctx, i) => {
+    const { closes, highs, lows } = ctx;
+    const levelHigh = rollingExtreme(highs, i - 6, 14, true);
+    const levelLow = rollingExtreme(lows, i - 6, 14, false);
+    if (closes[i - 1] > levelHigh && lows[i] <= levelHigh && closes[i] > levelHigh) return "long";
+    if (closes[i - 1] < levelLow && highs[i] >= levelLow && closes[i] < levelLow) return "short";
+    return null;
+  },
+  // 7 · Raid EQH / EQL
+  (ctx, i) => {
+    const { highs, lows, closes } = ctx;
+    const maxHigh = rollingExtreme(highs, i - 1, 15, true);
+    const minLow = rollingExtreme(lows, i - 1, 15, false);
+    let equalHighs = 0;
+    let equalLows = 0;
+    for (let j = i - 15; j <= i - 1; j += 1) {
+      if (Math.abs(highs[j] - maxHigh) / maxHigh < 0.001) equalHighs += 1;
+      if (Math.abs(lows[j] - minLow) / minLow < 0.001) equalLows += 1;
+    }
+    if (equalLows > 1 && lows[i] < minLow && closes[i] > minLow) return "long";
+    if (equalHighs > 1 && highs[i] > maxHigh && closes[i] < maxHigh) return "short";
+    return null;
+  },
+  // 8 · Varrimento + CHoCH
+  (ctx, i) => {
+    const { closes, highs, lows } = ctx;
+    const maxHigh = rollingExtreme(highs, i - 1, 20, true);
+    const minLow = rollingExtreme(lows, i - 1, 20, false);
+    if (lows[i] < minLow && closes[i] > rollingExtreme(highs, i - 1, 5, true)) return "long";
+    if (highs[i] > maxHigh && closes[i] < rollingExtreme(lows, i - 1, 5, false)) return "short";
+    return null;
+  },
+  // 9 · Killzones (Londres 7–10h UTC, Nova Iorque 12–15h UTC)
+  (ctx, i) => {
+    const hour = new Date(ctx.candles[i].t).getUTCHours();
+    const london = hour >= 7 && hour < 10;
+    const newYork = hour >= 12 && hour < 15;
+    if (!london && !newYork) return null;
+    return RULES[0](ctx, i) ?? RULES[1](ctx, i);
+  },
+  // 10 · Cruzamento EMA 9 / 21
+  (ctx, i) => {
+    const { e9, e21 } = ctx;
+    if (e9[i - 1] <= e21[i - 1] && e9[i] > e21[i]) return "long";
+    if (e9[i - 1] >= e21[i - 1] && e9[i] < e21[i]) return "short";
+    return null;
+  },
+  // 11 · Pullback na tendência
+  (ctx, i) => {
+    const { closes, opens, lows, highs, e21, e50, e200 } = ctx;
+    if (e50[i] > e200[i] && lows[i] <= e21[i] && closes[i] > e21[i] && closes[i] > opens[i]) return "long";
+    if (e50[i] < e200[i] && highs[i] >= e21[i] && closes[i] < e21[i] && closes[i] < opens[i]) return "short";
+    return null;
+  },
+  // 12 · Supertrend
+  (ctx, i) => {
+    const { supertrend } = ctx;
+    if (supertrend[i] > 0 && supertrend[i - 1] < 0) return "long";
+    if (supertrend[i] < 0 && supertrend[i - 1] > 0) return "short";
+    return null;
+  },
+  // 13 · ADX + DI
+  (ctx, i) => {
+    const { adx, diPlus, diMinus } = ctx;
+    if (adx[i] < 22) return null;
+    if (diPlus[i - 1] <= diMinus[i - 1] && diPlus[i] > diMinus[i]) return "long";
+    if (diMinus[i - 1] <= diPlus[i - 1] && diMinus[i] > diPlus[i]) return "short";
+    return null;
+  },
+  // 14 · MACD
+  (ctx, i) => {
+    const { macd, macdSignal } = ctx;
+    if (macd[i - 1] <= macdSignal[i - 1] && macd[i] > macdSignal[i]) return "long";
+    if (macd[i - 1] >= macdSignal[i - 1] && macd[i] < macdSignal[i]) return "short";
+    return null;
+  },
+  // 15 · Ichimoku
+  (ctx, i) => {
+    const { closes, ichimoku } = ctx;
+    const { tenkan, kijun, spanA, spanB } = ichimoku;
+    const cloudTop = Math.max(spanA[i], spanB[i]);
+    const cloudBottom = Math.min(spanA[i], spanB[i]);
+    if (tenkan[i - 1] <= kijun[i - 1] && tenkan[i] > kijun[i] && closes[i] > cloudTop) return "long";
+    if (tenkan[i - 1] >= kijun[i - 1] && tenkan[i] < kijun[i] && closes[i] < cloudBottom) return "short";
+    return null;
+  },
+  // 16 · Parabolic SAR
+  (ctx, i) => {
+    const { closes, psar } = ctx;
+    if (psar[i - 1] > closes[i - 1] && psar[i] < closes[i]) return "long";
+    if (psar[i - 1] < closes[i - 1] && psar[i] > closes[i]) return "short";
+    return null;
+  },
+  // 17 · Cruzamento VWAP
+  (ctx, i) => {
+    const { closes, vwap } = ctx;
+    if (closes[i - 1] < vwap[i - 1] && closes[i] > vwap[i]) return "long";
+    if (closes[i - 1] > vwap[i - 1] && closes[i] < vwap[i]) return "short";
+    return null;
+  },
+  // 18 · Rompimento Donchian 20
+  (ctx, i) => {
+    const { closes, highs, lows } = ctx;
+    if (closes[i] > rollingExtreme(highs, i - 1, 20, true)) return "long";
+    if (closes[i] < rollingExtreme(lows, i - 1, 20, false)) return "short";
+    return null;
+  },
+  // 19 · Canal de Keltner
+  (ctx, i) => {
+    const { closes, keltner } = ctx;
+    if (closes[i] > keltner.upper[i]) return "long";
+    if (closes[i] < keltner.lower[i]) return "short";
+    return null;
+  },
+  // 20 · RSI reversão
+  (ctx, i) => {
+    const { rsi } = ctx;
+    if (rsi[i - 1] <= 30 && rsi[i] > 30) return "long";
+    if (rsi[i - 1] >= 70 && rsi[i] < 70) return "short";
+    return null;
+  },
+  // 21 · Stoch RSI
+  (ctx, i) => {
+    const { k, d } = ctx.stoch;
+    if (k[i - 1] <= d[i - 1] && k[i] > d[i] && k[i] < 30) return "long";
+    if (k[i - 1] >= d[i - 1] && k[i] < d[i] && k[i] > 70) return "short";
+    return null;
+  },
+  // 22 · Bandas de Bollinger
+  (ctx, i) => {
+    const { closes, boll } = ctx;
+    if (closes[i - 1] < boll.lower[i - 1] && closes[i] > boll.lower[i]) return "long";
+    if (closes[i - 1] > boll.upper[i - 1] && closes[i] < boll.upper[i]) return "short";
+    return null;
+  },
+  // 23 · Williams %R
+  (ctx, i) => {
+    const { williams } = ctx;
+    if (williams[i - 1] < -80 && williams[i] >= -80) return "long";
+    if (williams[i - 1] > -20 && williams[i] <= -20) return "short";
+    return null;
+  },
+  // 24 · CCI
+  (ctx, i) => {
+    const { cci } = ctx;
+    if (cci[i - 1] < -100 && cci[i] >= -100) return "long";
+    if (cci[i - 1] > 100 && cci[i] <= 100) return "short";
+    return null;
+  },
+  // 25 · Pin bar
+  (ctx, i) => {
+    const { candles } = ctx;
+    const c = candles[i];
+    const body = Math.abs(c.c - c.o);
+    const range = Math.max(c.h - c.l, 1e-9);
+    const lowerWick = Math.min(c.o, c.c) - c.l;
+    const upperWick = c.h - Math.max(c.o, c.c);
+    if (lowerWick > body * 2 && lowerWick > range * 0.45) return "long";
+    if (upperWick > body * 2 && upperWick > range * 0.45) return "short";
+    return null;
+  },
+  // 26 · Engolfo
+  (ctx, i) => {
+    const { candles } = ctx;
+    const c = candles[i];
+    const p = candles[i - 1];
+    if (p.c < p.o && c.c > c.o && c.c > p.o && c.o < p.c) return "long";
+    if (p.c > p.o && c.c < c.o && c.c < p.o && c.o > p.c) return "short";
+    return null;
+  },
+  // 27 · Inside bar
+  (ctx, i) => {
+    const { candles, closes } = ctx;
+    const mother = candles[i - 2];
+    const inside = candles[i - 1];
+    if (!mother || !inside) return null;
+    if (!(inside.h < mother.h && inside.l > mother.l)) return null;
+    if (closes[i] > inside.h) return "long";
+    if (closes[i] < inside.l) return "short";
+    return null;
+  },
+  // 28 · Combo plugins
+  (ctx, i) => {
+    const { closes, vwap, rsi, e20, e50, e200 } = ctx;
+    const bullVotes = [e20[i] > e50[i], closes[i] > vwap[i], rsi[i] > 52, e50[i] > e200[i]].filter(Boolean).length;
+    const bearVotes = [e20[i] < e50[i], closes[i] < vwap[i], rsi[i] < 48, e50[i] < e200[i]].filter(Boolean).length;
+    if (bullVotes >= 3) return "long";
+    if (bearVotes >= 3) return "short";
+    return null;
+  },
+  // 29 · Confluência ponderada
+  (ctx, i) => {
+    const votes = voteDirection(ctx, i);
+    const { bull, bear } = countVotes(votes, 8);
+    if (bull >= 5) return "long";
+    if (bear >= 5) return "short";
+    return null;
+  },
+  // 30 · 12 Confirmações
+  (ctx, i) => {
+    const votes = voteDirection(ctx, i);
+    const { bull, bear } = countVotes(votes, 12);
+    if (bull >= 9) return "long";
+    if (bear >= 9) return "short";
+    return null;
+  },
+  // 31 · Sniper 20
+  (ctx, i) => {
+    const votes = voteDirection(ctx, i);
+    const { bull, bear } = countVotes(votes, 20);
+    if (bull >= 15) return "long";
+    if (bear >= 15) return "short";
+    return null;
+  },
+];
+
+export function signalFor(number, ctx, index) {
+  const rule = RULES[number - 1];
+  if (!rule) return null;
+  if (!(ctx.closes[index] > 0) || index < 30) return null;
+  return rule(ctx, index);
+}
