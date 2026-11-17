@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import SimOptimizerCard from "@/components/simulator/SimOptimizerCard";
 import SimForm from "@/components/simulator/SimForm";
 import SimSummary from "@/components/simulator/SimSummary";
 import SimEquityChart from "@/components/simulator/SimEquityChart";
@@ -11,6 +12,7 @@ import SimTimeframeTable from "@/components/simulator/SimTimeframeTable";
 import SimSetupTable from "@/components/simulator/SimSetupTable";
 import SimTradesList from "@/components/simulator/SimTradesList";
 import { runSimulationFn } from "@/lib/sim-fns";
+import { getLastOptimizerRunFn, optimizeAllSetupsFn } from "@/lib/server-fns";
 import { TIMEFRAMES } from "@/lib/timeframes";
 
 export const Route = createFileRoute("/_authed/simulador")({
@@ -24,12 +26,18 @@ function SimulatorScreen() {
     period: "1m",
     timeframes: [...TIMEFRAMES],
     mode: "optimized",
+    removeNegatives: true,
     spread: true,
     compound: true,
     aiFilter: false,
   });
 
   const call = useServerFn(runSimulationFn);
+  const fetchLast = useServerFn(getLastOptimizerRunFn);
+  const optimizeFn = useServerFn(optimizeAllSetupsFn);
+
+  const last = useQuery({ queryKey: ["sim-optimizer"], queryFn: () => fetchLast(), staleTime: 30_000 });
+
   const mutation = useMutation({
     mutationFn: (payload) => call({ data: payload }),
     onError: () => toast.error("A simulação não terminou. Tenta outra vez."),
@@ -48,12 +56,24 @@ function SimulatorScreen() {
       balance,
       timeframes: form.timeframes,
       mode: form.mode,
+      removeNegatives: form.removeNegatives,
       spread: form.spread,
       compound: form.compound,
       aiFilter: form.aiFilter,
     });
   };
 
+  const optimization = useMutation({
+    mutationFn: () => optimizeFn(),
+    onSuccess: async () => {
+      await last.refetch();
+      toast.success("Setups otimizadas com os pares onde dão lucro.");
+      submit();
+    },
+    onError: () => toast.error("O otimizador não terminou. Tenta outra vez."),
+  });
+
+  const pending = mutation.isPending || optimization.isPending;
   const run = mutation.data;
 
   return (
@@ -64,20 +84,28 @@ function SimulatorScreen() {
           <span className="font-mono text-[10px] text-muted-foreground">histórico real</span>
         </div>
         <p className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-muted-foreground">
-          todas as setups · todos os timeframes
+          setups otimizadas · sem negativas
         </p>
       </header>
 
-      <SimForm form={form} onChange={onChange} onSubmit={submit} pending={mutation.isPending} />
+      <SimOptimizerCard
+        last={last.data ?? null}
+        pending={optimization.isPending}
+        onOptimize={() => optimization.mutate()}
+      />
 
-      {mutation.isPending ? (
+      <SimForm form={form} onChange={onChange} onSubmit={submit} pending={pending} />
+
+      {pending ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-border bg-card/50 px-4 py-10 text-center font-mono text-[10px] text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2.2} />
-          A correr 41 setups em {form.timeframes.length} timeframe{form.timeframes.length > 1 ? "s" : ""}…
+          {optimization.isPending
+            ? "A testar as 41 setups em todos os pares e timeframes…"
+            : `A correr as setups em ${form.timeframes.length} timeframe${form.timeframes.length > 1 ? "s" : ""}…`}
         </div>
       ) : null}
 
-      {run && !mutation.isPending ? (
+      {run && !pending ? (
         <div className="space-y-3">
           <SimSummary run={run} />
           <SimEquityChart curve={run.curve} startBalance={run.start_balance} />
@@ -87,12 +115,12 @@ function SimulatorScreen() {
         </div>
       ) : null}
 
-      {!run && !mutation.isPending ? (
+      {!run && !pending ? (
         <section className="rounded-2xl border border-dashed border-border bg-card/30 p-3.5">
           <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-            O simulador pega nas 41 setups com o stop × ATR e o R:R que passaram no otimizador e corre-as em todos os
-            pares, timeframe a timeframe, com stop, alvo e risco de 1% da banca por entrada. Se nunca correste o
-            otimizador, escolhe «Stop padrão» ou corre primeiro o otimizador em Estratégias.
+            Corre primeiro o otimizador: ele escolhe por setup o stop × ATR, o R:R e os pares e timeframes onde ela deu
+            lucro. Depois a simulação usa só essas combinações e retira as setups negativas. Se preferires, escolhe
+            «Stop padrão» para correr as 41 setups em todo o lado.
           </p>
         </section>
       ) : null}

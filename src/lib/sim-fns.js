@@ -24,6 +24,7 @@ export const runSimulationFn = createServerFn({ method: "POST" })
       spread: z.boolean().optional(),
       compound: z.boolean().optional(),
       aiFilter: z.boolean().optional(),
+      removeNegatives: z.boolean().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -32,6 +33,8 @@ export const runSimulationFn = createServerFn({ method: "POST" })
     const optimized = rows.length ? parseRun(rows[0]) : [];
 
     return runSimulation({
+      removeNegatives: !!data.removeNegatives,
+      runId: rows[0]?.id ?? "",
       period: data.period,
       balance: data.balance,
       timeframes: data.timeframes,

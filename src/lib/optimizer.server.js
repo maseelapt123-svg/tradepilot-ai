@@ -12,6 +12,8 @@ import { buildContext, signalFor } from "@/lib/optimizer-rules.server";
 const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_TRADES = 8;
+const MIN_PAIR_TRADES = 4;
+const MAX_TARGETS = 10;
 const MAX_HOLD = 50;
 const WARMUP = 30;
 const CONCURRENCY = 8;
@@ -168,7 +170,7 @@ export async function runOptimizer() {
       const bucket = buckets.get(`${strategy.n}|${index}`);
       if (!bucket || !bucket.trades) return;
       const stats = summarize(bucket);
-      const candidate = { config, stats, trades: bucket.trades, bucket };
+      const candidate = { config, index, stats, trades: bucket.trades, bucket };
       if (!chosen) {
         chosen = candidate;
         return;
@@ -192,7 +194,10 @@ export async function runOptimizer() {
         profitFactor: 0,
         maxDD: 0,
         config: "sem amostra",
+        configIndex: -1,
         pair: "—",
+        targets: [],
+        target_count: 0,
         approved: false,
       };
     }
@@ -204,13 +209,50 @@ export async function runOptimizer() {
       group: strategy.group,
       ...stats,
       config: `${chosen.config.stopAtr}× ATR · R:R ${chosen.config.rr}`,
+      configIndex: chosen.index,
       pair: bestPair(chosen.bucket),
       approved:
-        chosen.trades >= MIN_TRADES && ((stats.winRate > 55 && stats.netPct >= 6) || stats.netPct > 25),
+        chosen.trades >= MIN_TRADES &&
+        stats.netPct > 0 &&
+        ((stats.winRate > 55 && stats.netPct >= 6) || stats.netPct > 25),
     };
   });
 
-  const ranked = [...results].sort((a, b) => {
+  // Segunda passagem: com a configuração escolhida, mede cada setup par a par e
+  // timeframe a timeframe. Só ficam as combinações que dão lucro, para o simulador
+  // correr cada setup apenas onde ela funciona.
+  const refined = results.map((row) => {
+    const config = CONFIGS[row.configIndex];
+    if (!config) return row;
+    const found = [];
+    datasets.forEach((dataset) => {
+      const { candles, ctx, asset, timeframe } = dataset;
+      const signals = new Array(candles.length).fill(null);
+      for (let i = WARMUP; i < candles.length; i += 1) signals[i] = signalFor(row.n, ctx, i);
+      const bucket = emptyBucket();
+      simulate(candles, ctx.atrValues, signals, config, (r) => pushTrade(bucket, "", r));
+      if (bucket.trades < MIN_PAIR_TRADES) return;
+      const stats = summarize(bucket);
+      if (stats.netPct <= 0) return;
+      found.push({
+        symbol: asset.symbol,
+        timeframe,
+        net_pct: stats.netPct,
+        win_rate: stats.winRate,
+        trades: bucket.trades,
+      });
+    });
+    found.sort((a, b) => b.net_pct - a.net_pct);
+    const targets = found.slice(0, MAX_TARGETS);
+    return {
+      ...row,
+      pair: targets[0] ? `${targets[0].symbol} · ${targets[0].timeframe}` : "—",
+      targets,
+      target_count: targets.length,
+    };
+  });
+
+  const ranked = [...refined].sort((a, b) => {
     if (a.approved !== b.approved) return a.approved ? -1 : 1;
     return b.netPct - a.netPct;
   });
@@ -226,6 +268,8 @@ export async function runOptimizer() {
     scope: `${STRATEGIES.length} estratégias × ${new Set(datasets.map((dataset) => dataset.asset.symbol)).size} pares × ${TIMEFRAMES.length} timeframes`,
     combinations: STRATEGIES.length * datasets.length * CONFIGS.length,
     approved: approvedList.length,
+    positive: ranked.filter((item) => item.target_count > 0).length,
+    targets_total: ranked.reduce((sum, item) => sum + item.target_count, 0),
     best: top
       ? {
           label: `${top.name} · ${top.pair} · ${top.config}`,

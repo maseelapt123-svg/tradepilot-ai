@@ -53,14 +53,17 @@ function parseConfig(text) {
   };
 }
 
-function setupUniverse(optimizedRows) {
+function setupUniverse(optimizedRows, { removeNegatives, useTargets }) {
   const byNumber = new Map();
   (optimizedRows ?? []).forEach((row) => {
     if (row && Number.isFinite(row.n) && row.config) byNumber.set(row.n, row);
   });
-  return STRATEGIES.map((strategy) => {
+  const hasRun = byNumber.size > 0;
+
+  const setups = STRATEGIES.map((strategy) => {
     const row = byNumber.get(strategy.n);
     const config = row ? parseConfig(row.config) : { stopAtr: DEFAULT_STOP_ATR, rr: DEFAULT_RR };
+    const targets = useTargets && Array.isArray(row?.targets) ? row.targets : [];
     return {
       n: strategy.n,
       name: strategy.name,
@@ -68,8 +71,15 @@ function setupUniverse(optimizedRows) {
       stopAtr: config.stopAtr,
       rr: config.rr,
       approved: !!row?.approved,
+      profitable: targets.length > 0 || Number(row?.netPct) > 0,
+      targets: targets.length
+        ? new Set(targets.map((target) => `${target.symbol}|${target.timeframe}`))
+        : null,
     };
   });
+
+  if (!removeNegatives || !hasRun) return setups;
+  return setups.filter((setup) => setup.profitable);
 }
 
 function trendAllows(ctx, index, direction) {
@@ -82,6 +92,7 @@ function trendAllows(ctx, index, direction) {
 
 function collectTrades(dataset, setup, options, out) {
   const { candles, ctx, start, asset } = dataset;
+  if (setup.targets && !setup.targets.has(`${asset.symbol}|${options.timeframe}`)) return;
   const last = candles.length - 1;
   let i = start;
 
@@ -156,8 +167,8 @@ function collectTrades(dataset, setup, options, out) {
   }
 }
 
-async function timeframeBook({ period, timeframe, setups, aiFilter, mode }) {
-  const key = `${period}|${timeframe}|${mode}|${aiFilter ? 1 : 0}`;
+async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signature }) {
+  const key = `${period}|${timeframe}|${mode}|${aiFilter ? 1 : 0}|${signature ?? ""}`;
   const cached = BOOK_CACHE.get(key);
   if (cached && Date.now() - cached.at < BOOK_TTL) return cached.value;
 
@@ -210,7 +221,12 @@ export async function runSimulation(config) {
   const period = SIM_PERIODS[config.period] ?? SIM_PERIODS["1m"];
   const timeframes = (config.timeframes?.length ? config.timeframes : TIMEFRAMES).filter((tf) => TF_MS[tf]);
   const mode = config.mode === "all" ? "all" : "optimized";
-  const setups = setupUniverse(mode === "optimized" ? config.optimized : null);
+  const removeNegatives = !!config.removeNegatives;
+  const setups = setupUniverse(mode === "optimized" ? config.optimized : null, {
+    removeNegatives,
+    useTargets: mode === "optimized",
+  });
+  const signature = `${removeNegatives ? "neg" : "all"}|${config.runId ?? ""}`;
 
   const startBalance = config.balance;
   let balance = startBalance;
@@ -236,6 +252,7 @@ export async function runSimulation(config) {
       setups,
       aiFilter: !!config.aiFilter,
       mode,
+      signature,
     });
     datasets += book.datasets;
     liveDatasets += book.live;
@@ -338,6 +355,8 @@ export async function runSimulation(config) {
     timeframes: tfRows,
     setups: setupList,
     setups_tested: setups.length,
+    removed_setups: Math.max(STRATEGIES.length - setups.length, 0),
+    targets_only: mode === "optimized" && removeNegatives,
     mode,
     optimized: mode === "optimized" && (config.optimized ?? []).length > 0,
     start_balance: startBalance,

@@ -145,6 +145,12 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
 
       <div className="mt-3 divide-y divide-border/60 rounded-xl border border-border/70">
         <ToggleRow
+          label="Retirar setups negativas"
+          hint="só setups e pares com lucro no otimizador"
+          checked={form.removeNegatives}
+          onCheckedChange={(value) => onChange({ removeNegatives: value })}
+        />
+        <ToggleRow
           label="Spreads"
           hint="custo de execução em cada entrada"
           checked={form.spread}

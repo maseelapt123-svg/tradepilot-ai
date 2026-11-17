@@ -59,6 +59,12 @@ export default function SimSummary({ run }) {
         {run.setups_tested} setups · {run.timeframes.length} timeframes · {run.symbols} pares ·{" "}
         {(run.duration_ms / 1000).toFixed(1)}s
       </p>
+      {run.removed_setups ? (
+        <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">
+          {run.removed_setups} setups negativas retiradas
+          {run.targets_only ? " · só nos pares e timeframes em que dão lucro" : ""}.
+        </p>
+      ) : null}
       <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">
         {run.optimized ? "stop × ATR e R:R do otimizador" : "stop 1,5× ATR · R:R 2"} ·{" "}
         {run.settings.spread ? "com spreads" : "sem spreads"} ·{" "}
