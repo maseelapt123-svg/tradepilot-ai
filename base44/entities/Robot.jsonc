@@ -1,0 +1,106 @@
+{
+  "name": "Robot",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "enum": [
+        "robo1",
+        "robo2"
+      ],
+      "enumColors": [
+        "purple",
+        "blue"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "risk_per_trade": {
+      "type": "number",
+      "default": 1
+    },
+    "max_positions": {
+      "type": "number",
+      "default": 0
+    },
+    "min_confirmations": {
+      "type": "number",
+      "default": 9
+    },
+    "use_ai_filter": {
+      "type": "boolean",
+      "default": false
+    },
+    "partial_tp": {
+      "type": "boolean",
+      "default": false
+    },
+    "remove_negatives": {
+      "type": "boolean",
+      "default": false
+    },
+    "auto_correct": {
+      "type": "boolean",
+      "default": false
+    },
+    "pairs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "description": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "name"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

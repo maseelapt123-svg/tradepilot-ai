@@ -1,0 +1,61 @@
+{
+  "name": "Portfolio",
+  "type": "object",
+  "properties": {
+    "starting_balance": {
+      "type": "number",
+      "default": 10000
+    },
+    "currency": {
+      "type": "string",
+      "default": "USD"
+    },
+    "label": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "starting_balance"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}
