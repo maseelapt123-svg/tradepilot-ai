@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -12,7 +12,8 @@ import SimTimeframeTable from "@/components/simulator/SimTimeframeTable";
 import SimSetupTable from "@/components/simulator/SimSetupTable";
 import SimTradesList from "@/components/simulator/SimTradesList";
 import { runSimulationFn } from "@/lib/sim-fns";
-import { getLastOptimizerRunFn, optimizeAllSetupsFn } from "@/lib/server-fns";
+import { applyBestSetupFn, getLastOptimizerRunFn, optimizeAllSetupsFn } from "@/lib/server-fns";
+import { STRATEGY_COUNT } from "@/lib/strategies";
 import { TIMEFRAMES } from "@/lib/timeframes";
 
 export const Route = createFileRoute("/_authed/simulador")({
@@ -35,8 +36,10 @@ function SimulatorScreen() {
   const call = useServerFn(runSimulationFn);
   const fetchLast = useServerFn(getLastOptimizerRunFn);
   const optimizeFn = useServerFn(optimizeAllSetupsFn);
+  const applyFn = useServerFn(applyBestSetupFn);
 
   const last = useQuery({ queryKey: ["sim-optimizer"], queryFn: () => fetchLast(), staleTime: 30_000 });
+  const queryClient = useQueryClient();
 
   const mutation = useMutation({
     mutationFn: (payload) => call({ data: payload }),
@@ -73,6 +76,17 @@ function SimulatorScreen() {
     onError: () => toast.error("O otimizador não terminou. Tenta outra vez."),
   });
 
+  const apply = useMutation({
+    mutationFn: () => applyFn(),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      toast.success(
+        `${result.setup} aplicada aos robôs · ${result.pairs} pares em ${result.timeframe.toUpperCase()}`,
+      );
+    },
+    onError: () => toast.error("Corre o otimizador antes de aplicar aos robôs."),
+  });
+
   const pending = mutation.isPending || optimization.isPending;
   const run = mutation.data;
 
@@ -92,6 +106,8 @@ function SimulatorScreen() {
         last={last.data ?? null}
         pending={optimization.isPending}
         onOptimize={() => optimization.mutate()}
+        onApply={() => apply.mutate()}
+        applying={apply.isPending}
       />
 
       <SimForm form={form} onChange={onChange} onSubmit={submit} pending={pending} />
@@ -100,7 +116,7 @@ function SimulatorScreen() {
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-border bg-card/50 px-4 py-10 text-center font-mono text-[10px] text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2.2} />
           {optimization.isPending
-            ? "A testar as 41 setups em todos os pares e timeframes…"
+            ? `A testar as ${STRATEGY_COUNT} setups em todos os pares e timeframes…`
             : `A correr as setups em ${form.timeframes.length} timeframe${form.timeframes.length > 1 ? "s" : ""}…`}
         </div>
       ) : null}
@@ -120,7 +136,7 @@ function SimulatorScreen() {
           <p className="text-[11.5px] leading-relaxed text-muted-foreground">
             Corre primeiro o otimizador: ele escolhe por setup o stop × ATR, o R:R e os pares e timeframes onde ela deu
             lucro. Depois a simulação usa só essas combinações e retira as setups negativas. Se preferires, escolhe
-            «Stop padrão» para correr as 41 setups em todo o lado.
+            «Stop padrão» para correr as {STRATEGY_COUNT} setups em todo o lado.
           </p>
         </section>
       ) : null}

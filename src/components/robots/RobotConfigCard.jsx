@@ -48,6 +48,11 @@ export default function RobotConfigCard({ robot, stats }) {
             <p className="font-mono text-[9.5px] text-muted-foreground">
               {robot.max_positions > 0 ? `${robot.max_positions} posições máx.` : "sem limite de posições"}
             </p>
+            {robot.setup ? (
+              <p className="mt-0.5 truncate font-mono text-[9px] text-primary">
+                {robot.setup} · {(robot.setup_timeframe ?? "").toUpperCase()} · {(robot.pairs ?? []).length} pares
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="text-right">

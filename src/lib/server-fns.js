@@ -286,10 +286,13 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
     const slots = robot.max_positions > 0 ? Math.max(robot.max_positions - openOfRobot, 0) : 8;
     if (!slots) return { opened: 0, evaluated: 0, message: "Limite de posições atingido" };
 
+    const chosenPairs = robot.pairs ?? [];
     const universe =
       robot.key === "robo1"
-        ? MARKETS
-        : MARKETS.filter((asset) => (robot.pairs ?? []).includes(asset.symbol));
+        ? chosenPairs.length
+          ? MARKETS.filter((asset) => chosenPairs.includes(asset.symbol))
+          : MARKETS
+        : MARKETS.filter((asset) => chosenPairs.includes(asset.symbol));
 
     if (!universe.length) {
       return { opened: 0, evaluated: 0, message: "Sem pares atribuídos — escolhe pares em «Vários pares»." };
@@ -407,6 +410,44 @@ export const optimizeAllSetupsFn = createServerFn({ method: "POST" })
       results_json: JSON.stringify(run.results),
     });
     return { ...run, id: saved.id };
+  });
+
+export const applyBestSetupFn = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const sdk = context.getBase44();
+    const rows = await sdk.entities.OptimizerRun.list("-created_date", 1);
+    if (!rows.length) throw new Error("Corre o otimizador primeiro");
+
+    const results = parseRun(rows[0]).results ?? [];
+    const withTargets = results.filter((row) => (row.targets?.length ?? 0) > 0);
+    const best = withTargets.find((row) => row.approved) ?? withTargets[0] ?? results[0];
+    if (!best) throw new Error("Sem setup para aplicar");
+
+    const targets = best.targets ?? [];
+    const pairs = [...new Set(targets.map((key) => key.split("|")[0]).filter(Boolean))].slice(0, 60);
+
+    const perTimeframe = new Map();
+    targets.forEach((key) => {
+      const timeframe = key.split("|")[1];
+      if (timeframe) perTimeframe.set(timeframe, (perTimeframe.get(timeframe) ?? 0) + 1);
+    });
+    const timeframe =
+      [...perTimeframe.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? best.pair?.split(" · ")[1] ?? "1h";
+
+    const patch = {
+      pairs: pairs.length ? pairs : [best.pair?.split(" · ")[0]].filter(Boolean),
+      setup: best.name ?? `Setup ${best.n}`,
+      setup_n: best.n ?? null,
+      setup_timeframe: timeframe,
+      setup_config: best.config ?? "",
+      applied_at: new Date().toISOString(),
+    };
+
+    const robots = await ensureRobots(sdk);
+    await Promise.all(robots.map((robot) => sdk.entities.Robot.update(robot.id, patch)));
+
+    return { setup: patch.setup, pairs: patch.pairs.length, timeframe, config: patch.setup_config };
   });
 
 export const getLastOptimizerRunFn = createServerFn({ method: "GET" })

@@ -116,14 +116,54 @@ export const STRATEGIES = [
     "Três velas seguidas na mesma direção, com fechos progressivos e pouco pavio no fecho.",
     "candles",
   ),
+
+  S(42, "Donchian 100", "Fecho fora do canal das últimas 100 velas, só nos pares com tendência definida.", "breakout"),
+  S(
+    43,
+    "Squeeze de Bollinger",
+    "Depois da largura das bandas tocar no mínimo de 20 velas, o preço fecha fora da banda.",
+    "breakout",
+  ),
+  S(
+    44,
+    "Retração à EMA200",
+    "O preço volta à EMA200 na direção da tendência e fecha de volta a favor.",
+    "trend",
+  ),
+  S(45, "MACD Histograma", "O histograma do MACD cruza a linha zero.", "trend"),
+  S(
+    46,
+    "Stoch com Tendência",
+    "O Stochastic cruza em zona extrema e a favor da EMA50.",
+    "reversal",
+  ),
+  S(
+    47,
+    "Desvio 2 ATR da VWAP",
+    "O preço afasta-se 2 ATR da VWAP e fecha de volta em direção a ela.",
+    "reversal",
+  ),
+  S(
+    48,
+    "Doji + Rompimento",
+    "Vela de indecisão seguida de uma vela decidida que fecha fora do seu range.",
+    "candles",
+  ),
+  S(
+    49,
+    "Momentum de 3 Velas",
+    "Três fechos seguidos na mesma direção com rompimento do máximo ou mínimo de 10 velas.",
+    "breakout",
+  ),
+  S(50, "RSI Extremos", "O RSI sai de 30 ou de 70 com a vela a fechar a favor.", "reversal"),
 ];
 
 export const STRATEGY_COUNT = STRATEGIES.length;
 
 export const OPTIMIZER = {
-  timeframes: ["5m", "15m", "30m", "1h", "4h", "1d", "1w"],
+  timeframes: ["5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
   stopAtr: [1, 1.5, 2, 3],
-  rr: [1.5, 2, 3],
+  rr: [1.5, 2, 3, 4],
   filters: [
     {
       name: "Tendência EMA200",

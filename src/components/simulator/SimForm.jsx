@@ -2,6 +2,7 @@ import { Loader2, Play } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { SIM_PERIODS, SIM_PERIOD_KEYS } from "@/lib/sim-periods";
+import { STRATEGY_COUNT } from "@/lib/strategies";
 import { TF_LONG, TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
 
 const QUICK_BALANCES = [1000, 5000, 10000, 50000];
@@ -27,7 +28,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
     <section className="rounded-2xl border border-border bg-card/50 p-3.5">
       <h2 className="font-display text-[12.5px] font-medium tracking-tight text-foreground">Configurar simulação</h2>
       <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-        As 41 setups do catálogo correm em todos os pares, em cada timeframe escolhido, e os trades entram por ordem na
+        As {STRATEGY_COUNT} setups do catálogo correm em todos os pares, em cada timeframe escolhido, e os trades entram por ordem na
         mesma banca. Risco de 1% por trade, até 30 posições em simultâneo.
       </p>
 
@@ -82,7 +83,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
 
       <div className="mt-3 flex items-baseline justify-between gap-2">
         <p className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Setups</p>
-        <span className="font-mono text-[9px] text-muted-foreground">41 disponíveis</span>
+        <span className="font-mono text-[9px] text-muted-foreground">{STRATEGY_COUNT} disponíveis</span>
       </div>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5">
         {MODES.map((mode) => {

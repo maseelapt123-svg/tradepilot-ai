@@ -54,6 +54,22 @@
         "type": "string"
       }
     },
+    "setup": {
+      "type": "string"
+    },
+    "setup_n": {
+      "type": "number"
+    },
+    "setup_timeframe": {
+      "type": "string"
+    },
+    "setup_config": {
+      "type": "string"
+    },
+    "applied_at": {
+      "type": "string",
+      "format": "date-time"
+    },
     "description": {
       "type": "string"
     }

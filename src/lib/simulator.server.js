@@ -6,7 +6,7 @@ import { SIM_PERIODS } from "@/lib/sim-periods";
 import { TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
 
 /**
- * Simulador multi-setup e multi-timeframe: corre as 41 setups do catálogo (cada
+ * Simulador multi-setup e multi-timeframe: corre as 50 setups do catálogo (cada
  * uma com o stop × ATR e o R:R escolhidos pelo otimizador) em todos os pares e em
  * todos os timeframes escolhidos. Os trades de cada timeframe são aplicados por
  * ordem cronológica à mesma banca, com uma posição por par e até 30 em simultâneo.
@@ -29,12 +29,14 @@ const TF_MS = {
   "15m": 900_000,
   "30m": 1_800_000,
   "1h": 3_600_000,
+  "2h": 7_200_000,
   "4h": 14_400_000,
+  "6h": 21_600_000,
   "1d": 86_400_000,
   "1w": 604_800_000,
 };
 
-const TF_HOLD = { "5m": 24, "15m": 18, "30m": 14, "1h": 12, "4h": 8, "1d": 6, "1w": 4 };
+const TF_HOLD = { "5m": 24, "15m": 18, "30m": 14, "1h": 12, "2h": 10, "4h": 8, "6h": 7, "1d": 6, "1w": 4 };
 
 const BOOK_CACHE = new Map();
 

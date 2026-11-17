@@ -14,10 +14,10 @@ const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_TRADES = 8;
 const MIN_PAIR_TRADES = 4;
-const MAX_TARGETS = 10;
+const MAX_TARGETS = 6;
 const MAX_HOLD = 50;
 const WARMUP = 30;
-const CONCURRENCY = 8;
+const CONCURRENCY = 12;
 
 const CONFIGS = OPTIMIZER.stopAtr.flatMap((stopAtr) => OPTIMIZER.rr.map((rr) => ({ stopAtr, rr })));
 
@@ -62,19 +62,17 @@ function pushTrade(bucket, index, symbol, r) {
   bucket.bySymbol.set(symbol, symbolRow);
 }
 
+// `signals` é a lista de [índice, direção] onde a estratégia dispara — evita
+// varrer todas as velas outra vez por cada combinação de stop/R:R.
 function simulate(candles, atrValues, signals, config, onTrade) {
-  let i = WARMUP;
-  while (i < candles.length - 1) {
-    const direction = signals[i];
-    if (!direction) {
-      i += 1;
-      continue;
-    }
+  let cursor = 0;
+  while (cursor < signals.length) {
+    const [i, direction] = signals[cursor];
     const entry = candles[i].c;
     const atr = Number.isNaN(atrValues[i]) || !atrValues[i] ? entry * 0.005 : atrValues[i];
     const risk = atr * config.stopAtr;
     if (!(risk > 0)) {
-      i += 1;
+      cursor += 1;
       continue;
     }
     const stop = direction === "long" ? entry - risk : entry + risk;
@@ -112,7 +110,8 @@ function simulate(candles, atrValues, signals, config, onTrade) {
 
     const r = direction === "long" ? (exitPrice - entry) / risk : (entry - exitPrice) / risk;
     onTrade(r);
-    i = exitIndex + 1;
+    cursor += 1;
+    while (cursor < signals.length && signals[cursor][0] <= exitIndex) cursor += 1;
   }
 }
 
@@ -161,13 +160,17 @@ export async function runOptimizer() {
     }
   });
   const datasets = loaded.filter(Boolean);
+  const loadMs = Date.now() - started;
 
   const buckets = new Map();
   datasets.forEach((dataset, index) => {
     const { candles, ctx, asset } = dataset;
     STRATEGIES.forEach((strategy) => {
-      const signals = new Array(candles.length).fill(null);
-      for (let i = WARMUP; i < candles.length; i += 1) signals[i] = signalFor(strategy.n, ctx, i);
+      const signals = [];
+      for (let i = WARMUP; i < candles.length; i += 1) {
+        const direction = signalFor(strategy.n, ctx, i);
+        if (direction) signals.push([i, direction]);
+      }
       CONFIGS.forEach((config, configIndex) => {
         const key = `${strategy.n}|${configIndex}`;
         const bucket = buckets.get(key) ?? emptyBucket();
@@ -256,6 +259,7 @@ export async function runOptimizer() {
     liveShare,
     datasets: datasets.length,
     duration_ms: Date.now() - started,
+    load_ms: loadMs,
     results: ranked,
   };
 }

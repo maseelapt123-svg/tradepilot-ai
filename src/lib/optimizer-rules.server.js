@@ -828,6 +828,115 @@ const RULES = [
     }
     return null;
   },
+  // 42 · Donchian 100
+  (ctx, i) => {
+    const { closes, highs, lows } = ctx;
+    const maxHigh = rollingExtreme(highs, i - 1, 100, true);
+    const minLow = rollingExtreme(lows, i - 1, 100, false);
+    if (!Number.isFinite(maxHigh) || !Number.isFinite(minLow)) return null;
+    if (closes[i] > maxHigh) return "long";
+    if (closes[i] < minLow) return "short";
+    return null;
+  },
+  // 43 · Squeeze de Bollinger
+  (ctx, i) => {
+    const { closes, boll } = ctx;
+    const width = (j) => (boll.upper[j] - boll.lower[j]) / (boll.mid[j] || 1);
+    let min = Infinity;
+    let squeezed = false;
+    for (let j = i - 22; j <= i - 1; j += 1) {
+      const w = width(j);
+      if (Number.isFinite(w) && w < min) min = w;
+    }
+    for (let j = i - 3; j <= i - 1; j += 1) {
+      const w = width(j);
+      if (Number.isFinite(w) && Number.isFinite(min) && w <= min * 1.05) squeezed = true;
+    }
+    if (!squeezed) return null;
+    if (closes[i] > boll.upper[i]) return "long";
+    if (closes[i] < boll.lower[i]) return "short";
+    return null;
+  },
+  // 44 · Retração à EMA200
+  (ctx, i) => {
+    const { closes, opens, highs, lows, e50, e200, atrValues } = ctx;
+    const atr = atrValues[i];
+    if (!Number.isFinite(atr) || !Number.isFinite(e200[i]) || !Number.isFinite(e50[i])) return null;
+    if (e50[i] > e200[i] && lows[i] <= e200[i] + atr * 0.5 && closes[i] > e200[i] && closes[i] > opens[i]) {
+      return "long";
+    }
+    if (e50[i] < e200[i] && highs[i] >= e200[i] - atr * 0.5 && closes[i] < e200[i] && closes[i] < opens[i]) {
+      return "short";
+    }
+    return null;
+  },
+  // 45 · MACD histograma
+  (ctx, i) => {
+    const { macd, macdSignal } = ctx;
+    const now = macd[i] - macdSignal[i];
+    const before = macd[i - 1] - macdSignal[i - 1];
+    if (!Number.isFinite(now) || !Number.isFinite(before)) return null;
+    if (before < 0 && now > 0) return "long";
+    if (before > 0 && now < 0) return "short";
+    return null;
+  },
+  // 46 · Stoch com tendência
+  (ctx, i) => {
+    const { stoch, closes, e50 } = ctx;
+    const k = stoch.k[i];
+    const d = stoch.d[i];
+    if (!Number.isFinite(k) || !Number.isFinite(d) || !Number.isFinite(e50[i])) return null;
+    if (k < 25 && k > d && closes[i] > e50[i]) return "long";
+    if (k > 75 && k < d && closes[i] < e50[i]) return "short";
+    return null;
+  },
+  // 47 · Desvio 2 ATR da VWAP
+  (ctx, i) => {
+    const { closes, opens, vwap, atrValues } = ctx;
+    const atr = atrValues[i];
+    if (!Number.isFinite(atr) || !Number.isFinite(vwap[i])) return null;
+    const gap = closes[i] - vwap[i];
+    if (gap < -atr * 2 && closes[i] > opens[i]) return "long";
+    if (gap > atr * 2 && closes[i] < opens[i]) return "short";
+    return null;
+  },
+  // 48 · Doji + rompimento
+  (ctx, i) => {
+    const { candles } = ctx;
+    const previous = candles[i - 1];
+    const current = candles[i];
+    if (!previous) return null;
+    const previousRange = Math.max(previous.h - previous.l, 1e-9);
+    const currentRange = Math.max(current.h - current.l, 1e-9);
+    if (Math.abs(previous.c - previous.o) > previousRange * 0.25) return null;
+    if (current.c > current.o && current.c > previous.h && current.c - current.o > currentRange * 0.55) {
+      return "long";
+    }
+    if (current.c < current.o && current.c < previous.l && current.o - current.c > currentRange * 0.55) {
+      return "short";
+    }
+    return null;
+  },
+  // 49 · Momentum de 3 velas com rompimento
+  (ctx, i) => {
+    const { closes, highs, lows } = ctx;
+    const maxHigh = rollingExtreme(highs, i - 1, 10, true);
+    const minLow = rollingExtreme(lows, i - 1, 10, false);
+    if (!Number.isFinite(maxHigh) || !Number.isFinite(minLow)) return null;
+    const rising = closes[i] > closes[i - 1] && closes[i - 1] > closes[i - 2] && closes[i - 2] > closes[i - 3];
+    const falling = closes[i] < closes[i - 1] && closes[i - 1] < closes[i - 2] && closes[i - 2] < closes[i - 3];
+    if (rising && closes[i] > maxHigh) return "long";
+    if (falling && closes[i] < minLow) return "short";
+    return null;
+  },
+  // 50 · RSI extremos
+  (ctx, i) => {
+    const { rsi, closes, opens } = ctx;
+    if (!Number.isFinite(rsi[i]) || !Number.isFinite(rsi[i - 1])) return null;
+    if (rsi[i - 1] < 30 && rsi[i] >= 30 && closes[i] > opens[i]) return "long";
+    if (rsi[i - 1] > 70 && rsi[i] <= 70 && closes[i] < opens[i]) return "short";
+    return null;
+  },
 ];
 
 export function signalFor(number, ctx, index) {

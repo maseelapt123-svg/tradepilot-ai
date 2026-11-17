@@ -35,7 +35,9 @@ const TF_CONFIG = {
   "15m": { interval: "15m", range: "5d", binance: "15m", bucket: 900_000 },
   "30m": { interval: "30m", range: "1mo", binance: "30m", bucket: 1_800_000 },
   "1h": { interval: "60m", range: "1mo", binance: "1h", bucket: 3_600_000 },
+  "2h": { interval: "60m", range: "3mo", binance: "2h", aggregate: 2, bucket: 7_200_000 },
   "4h": { interval: "60m", range: "3mo", binance: "4h", aggregate: 4, bucket: 14_400_000 },
+  "6h": { interval: "60m", range: "6mo", binance: "6h", aggregate: 6, bucket: 21_600_000 },
   "1d": { interval: "1d", range: "1y", binance: "1d", bucket: 86_400_000 },
   "1w": { interval: "1wk", range: "5y", binance: "1w", bucket: 604_800_000 },
 };
@@ -45,7 +47,9 @@ const HTF_MAP = {
   "15m": ["1h", "4h"],
   "30m": ["4h", "1d"],
   "1h": ["4h", "1d"],
+  "2h": ["4h", "1d"],
   "4h": ["1d", "1d"],
+  "6h": ["1d", "1d"],
   "1d": ["1d", "1d"],
   "1w": ["1w", "1w"],
 };
@@ -135,9 +139,17 @@ function simulateCandles(asset, timeframe, count = 220) {
   const seed = (asset.symbol + timeframe).split("").reduce((acc, ch) => acc + ch.charCodeAt(0) * 31, 7);
   const random = mulberry32(seed + Math.floor(Date.now() / 3_600_000));
   const volatility =
-    { "5m": 0.0009, "15m": 0.0016, "30m": 0.0026, "1h": 0.0035, "4h": 0.007, "1d": 0.013, "1w": 0.028 }[
-      timeframe
-    ] ?? 0.0035;
+    {
+      "5m": 0.0009,
+      "15m": 0.0016,
+      "30m": 0.0026,
+      "1h": 0.0035,
+      "2h": 0.005,
+      "4h": 0.007,
+      "6h": 0.009,
+      "1d": 0.013,
+      "1w": 0.028,
+    }[timeframe] ?? 0.0035;
   const target = asset.sample?.price ?? 100;
   const drift = (random() - 0.45) * volatility * 0.4;
   const now = Date.now();
@@ -181,7 +193,10 @@ export function loadCandles(asset, timeframe = "1h") {
       }
     }
     try {
-      const raw = await yahooCandles(asset, cfg.interval, cfg.range);
+      // 2h e 4h (e 1h) partilham o mesmo pedido de 60m: uma só ida à fonte.
+      const raw = await withCache(`yc:${asset.symbol}:${cfg.interval}:${cfg.range}`, () =>
+        yahooCandles(asset, cfg.interval, cfg.range),
+      );
       return { candles: cfg.aggregate ? aggregate(raw, cfg.aggregate) : raw, live: true };
     } catch {
       return { candles: simulateCandles(asset, timeframe), live: false };

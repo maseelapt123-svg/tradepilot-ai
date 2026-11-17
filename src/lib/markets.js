@@ -23,6 +23,14 @@ export const MARKETS = [
   { symbol: "AUDJPY", yahoo: "AUDJPY=X", name: "Australiano / Iene", market: "forex", digits: 3, sample: { price: 99.72, change: 0.19 } },
   { symbol: "CADJPY", yahoo: "CADJPY=X", name: "Canadiano / Iene", market: "forex", digits: 3, sample: { price: 110.42, change: 0.14 } },
   { symbol: "CHFJPY", yahoo: "CHFJPY=X", name: "Franco Suíço / Iene", market: "forex", digits: 3, sample: { price: 171.24, change: 0.22 } },
+  { symbol: "AUDCAD", yahoo: "AUDCAD=X", name: "Australiano / Canadiano", market: "forex", digits: 4, sample: { price: 0.9021, change: 0.05 } },
+  { symbol: "AUDCHF", yahoo: "AUDCHF=X", name: "Australiano / Franco", market: "forex", digits: 4, sample: { price: 0.5824, change: 0.07 } },
+  { symbol: "AUDNZD", yahoo: "AUDNZD=X", name: "Australiano / Neozelandês", market: "forex", digits: 4, sample: { price: 1.0942, change: 0.03 } },
+  { symbol: "CADCHF", yahoo: "CADCHF=X", name: "Canadiano / Franco", market: "forex", digits: 4, sample: { price: 0.6442, change: -0.04 } },
+  { symbol: "EURNZD", yahoo: "EURNZD=X", name: "Euro / Neozelandês", market: "forex", digits: 4, sample: { price: 1.7842, change: 0.13 } },
+  { symbol: "GBPNZD", yahoo: "GBPNZD=X", name: "Libra / Neozelandês", market: "forex", digits: 4, sample: { price: 2.0924, change: 0.16 } },
+  { symbol: "GBPAUD", yahoo: "GBPAUD=X", name: "Libra / Australiano", market: "forex", digits: 4, sample: { price: 1.9312, change: 0.08 } },
+  { symbol: "GBPCAD", yahoo: "GBPCAD=X", name: "Libra / Canadiano", market: "forex", digits: 4, sample: { price: 1.7421, change: 0.11 } },
 
   // Metais
   { symbol: "XAUUSD", yahoo: "GC=F", name: "Ouro", market: "metais", digits: 2, sample: { price: 2384.6, change: 0.74 } },
@@ -42,6 +50,9 @@ export const MARKETS = [
   { symbol: "ES35", yahoo: "^IBEX", name: "IBEX 35", market: "indices", digits: 1, sample: { price: 11042.3, change: 0.09 } },
   { symbol: "JP225", yahoo: "^N225", name: "Nikkei 225", market: "indices", digits: 1, sample: { price: 38642.1, change: -0.44 } },
   { symbol: "HK50", yahoo: "^HSI", name: "Hang Seng", market: "indices", digits: 1, sample: { price: 17942.6, change: 0.52 } },
+  { symbol: "AU200", yahoo: "^AXJO", name: "ASX 200", market: "indices", digits: 1, sample: { price: 7812.4, change: 0.23 } },
+  { symbol: "BVSP", yahoo: "^BVSP", name: "Bovespa", market: "indices", digits: 1, sample: { price: 132480.2, change: -0.38 } },
+  { symbol: "KR200", yahoo: "^KS11", name: "KOSPI", market: "indices", digits: 1, sample: { price: 2712.6, change: 0.41 } },
 
   // Cripto
   { symbol: "BTCUSD", yahoo: "BTC-USD", binance: "BTCUSDT", name: "Bitcoin", market: "cripto", digits: 1, sample: { price: 68420.5, change: 2.31 } },
@@ -55,6 +66,10 @@ export const MARKETS = [
   { symbol: "LINKUSD", yahoo: "LINK-USD", binance: "LINKUSDT", name: "Chainlink", market: "cripto", digits: 3, sample: { price: 13.86, change: -0.94 } },
   { symbol: "LTCUSD", yahoo: "LTC-USD", binance: "LTCUSDT", name: "Litecoin", market: "cripto", digits: 2, sample: { price: 72.14, change: 0.72 } },
   { symbol: "DOTUSD", yahoo: "DOT-USD", binance: "DOTUSDT", name: "Polkadot", market: "cripto", digits: 3, sample: { price: 6.142, change: -1.51 } },
+  { symbol: "BCHUSD", yahoo: "BCH-USD", binance: "BCHUSDT", name: "Bitcoin Cash", market: "cripto", digits: 2, sample: { price: 386.42, change: 1.28 } },
+  { symbol: "ATOMUSD", yahoo: "ATOM-USD", binance: "ATOMUSDT", name: "Cosmos", market: "cripto", digits: 3, sample: { price: 7.284, change: -1.12 } },
+  { symbol: "NEARUSD", yahoo: "NEAR-USD", binance: "NEARUSDT", name: "NEAR Protocol", market: "cripto", digits: 3, sample: { price: 5.126, change: 1.87 } },
+  { symbol: "APTUSD", yahoo: "APT-USD", binance: "APTUSDT", name: "Aptos", market: "cripto", digits: 3, sample: { price: 8.642, change: 2.04 } },
 
   // Ações
   { symbol: "AAPL", yahoo: "AAPL", name: "Apple", market: "acoes", digits: 2, sample: { price: 214.3, change: 0.88 } },
@@ -62,6 +77,9 @@ export const MARKETS = [
   { symbol: "TSLA", yahoo: "TSLA", name: "Tesla", market: "acoes", digits: 2, sample: { price: 248.7, change: -2.14 } },
   { symbol: "META", yahoo: "META", name: "Meta Platforms", market: "acoes", digits: 2, sample: { price: 502.3, change: 1.05 } },
   { symbol: "AMZN", yahoo: "AMZN", name: "Amazon", market: "acoes", digits: 2, sample: { price: 186.42, change: 0.64 } },
+  { symbol: "MSFT", yahoo: "MSFT", name: "Microsoft", market: "acoes", digits: 2, sample: { price: 428.6, change: 0.71 } },
+  { symbol: "GOOGL", yahoo: "GOOGL", name: "Alphabet", market: "acoes", digits: 2, sample: { price: 178.24, change: 0.54 } },
+  { symbol: "AMD", yahoo: "AMD", name: "AMD", market: "acoes", digits: 2, sample: { price: 152.8, change: 1.36 } },
 ];
 
 export const MARKET_TABS = [

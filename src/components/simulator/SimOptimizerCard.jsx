@@ -1,7 +1,7 @@
-import { Loader2, Sparkles } from "lucide-react";
+import { Bot, Loader2, Sparkles } from "lucide-react";
 import { fmtDate, fmtTime } from "@/lib/format";
 
-export default function SimOptimizerCard({ last, pending, onOptimize }) {
+export default function SimOptimizerCard({ last, pending, onOptimize, onApply, applying }) {
   const rows = last?.results ?? [];
   const positive = rows.filter((row) => (row.target_count ?? 0) > 0).length;
   const targets = rows.reduce((sum, row) => sum + (row.target_count ?? 0), 0);
@@ -15,19 +15,34 @@ export default function SimOptimizerCard({ last, pending, onOptimize }) {
             {rows.length ? `${rows.length} setups testadas` : "ainda não correu"}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOptimize}
-          disabled={pending}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-2.5 py-1.5 font-display text-[10.5px] font-medium text-primary transition-opacity disabled:opacity-60"
-        >
-          {pending ? (
-            <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2.2} />
-          ) : (
-            <Sparkles className="h-3 w-3" strokeWidth={2.2} />
-          )}
-          {pending ? "A otimizar…" : "Otimizar"}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onApply}
+            disabled={pending || applying || !rows.length}
+            className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/60 px-2.5 py-1.5 font-display text-[10.5px] font-medium text-foreground transition-opacity disabled:opacity-45"
+          >
+            {applying ? (
+              <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2.2} />
+            ) : (
+              <Bot className="h-3 w-3 text-primary" strokeWidth={2.2} />
+            )}
+            Aos robôs
+          </button>
+          <button
+            type="button"
+            onClick={onOptimize}
+            disabled={pending || applying}
+            className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-2.5 py-1.5 font-display text-[10.5px] font-medium text-primary transition-opacity disabled:opacity-60"
+          >
+            {pending ? (
+              <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2.2} />
+            ) : (
+              <Sparkles className="h-3 w-3" strokeWidth={2.2} />
+            )}
+            {pending ? "A otimizar…" : "Otimizar"}
+          </button>
+        </div>
       </div>
 
       {rows.length ? (
