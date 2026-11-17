@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { MARKETS, getMarket } from "@/lib/markets";
-import { loadQuotes, loadQuoteMap, loadSignalBundle } from "@/lib/market-data.server";
+import { loadQuotes, loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
 import { runOptimizer } from "@/lib/optimizer.server";
 import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import {
@@ -13,7 +13,7 @@ import {
   sizeByRisk,
 } from "@/lib/portfolio.server";
 
-const TIMEFRAME = z.enum(["15m", "1h", "4h", "1d"]);
+const TIMEFRAME = z.enum(["5m", "15m", "30m", "1h", "4h", "1d", "1w"]);
 
 function dayKey() {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Lisbon" });
@@ -49,9 +49,7 @@ export const getSignalFeed = createServerFn({ method: "GET" })
     const market = data?.market && data.market !== "all" ? data.market : null;
     const timeframe = data?.timeframe ?? "1h";
     const assets = MARKETS.filter((asset) => !market || asset.market === market);
-    const bundles = await Promise.all(
-      assets.map((asset) => loadSignalBundle(asset, timeframe).catch(() => null)),
-    );
+    const bundles = await mapLimit(assets, 6, (asset) => loadSignalBundle(asset, timeframe).catch(() => null));
     const found = bundles.filter(Boolean);
     return {
       signals: found.map((b) => b.signal).sort((a, b) => b.sniper - a.sniper),
@@ -67,8 +65,11 @@ export const getDailyBriefing = createServerFn({ method: "POST" })
     const cached = await sdk.entities.DailyBriefing.filter({ day_key: key });
     if (cached.length) return cached[0];
 
+    const briefingUniverse = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD", "US500", "US100", "GER40", "BTCUSD", "ETHUSD"]
+      .map((symbol) => getMarket(symbol))
+      .filter(Boolean);
     const bundles = await Promise.all(
-      MARKETS.slice(0, 10).map((asset) => loadSignalBundle(asset, "1h").catch(() => null)),
+      briefingUniverse.map((asset) => loadSignalBundle(asset, "1h").catch(() => null)),
     );
 
     const result = await sdk.asServiceRole.integrations.Core.InvokeLLM({
@@ -259,7 +260,7 @@ export const saveRobotFn = createServerFn({ method: "POST" })
       partial_tp: z.boolean().optional(),
       remove_negatives: z.boolean().optional(),
       enabled: z.boolean().optional(),
-      pairs: z.array(z.string().max(16)).max(40).optional(),
+      pairs: z.array(z.string().max(16)).max(60).optional(),
     }),
   )
   .middleware([requireUser])
@@ -294,9 +295,7 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
       return { opened: 0, evaluated: 0, message: "Sem pares atribuídos — escolhe pares em «Vários pares»." };
     }
 
-    const bundles = await Promise.all(
-      universe.map((asset) => loadSignalBundle(asset, "1h").catch(() => null)),
-    );
+    const bundles = await mapLimit(universe, 6, (asset) => loadSignalBundle(asset, "1h").catch(() => null));
 
     const candidates = bundles
       .filter(Boolean)
@@ -373,13 +372,11 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
   });
 
 export const scanPairsFn = createServerFn({ method: "POST" })
-  .validator(z.object({ market: z.enum(["forex", "cripto", "indices", "acoes"]) }))
+  .validator(z.object({ market: z.enum(["forex", "metais", "indices", "cripto", "acoes"]) }))
   .middleware([requireUser])
   .handler(async ({ data }) => {
     const assets = MARKETS.filter((asset) => asset.market === data.market);
-    const bundles = await Promise.all(
-      assets.map((asset) => loadSignalBundle(asset, "1h").catch(() => null)),
-    );
+    const bundles = await mapLimit(assets, 6, (asset) => loadSignalBundle(asset, "1h").catch(() => null));
     const results = bundles.filter(Boolean).map((b) => b.signal);
     return { results: results.sort((a, b) => b.sniper - a.sniper), count: results.length };
   });

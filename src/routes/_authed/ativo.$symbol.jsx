@@ -16,7 +16,7 @@ export const Route = createFileRoute("/_authed/ativo/$symbol")({
   component: AssetScreen,
 });
 
-const TIMEFRAMES = ["15m", "1h", "4h", "1d"];
+const TIMEFRAMES = ["5m", "15m", "30m", "1h", "4h", "1d", "1w"];
 
 function AssetScreen() {
   const { symbol } = Route.useParams();
@@ -80,12 +80,12 @@ function AssetScreen() {
             </div>
           </section>
 
-          <div className="flex gap-1.5">
+          <div className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4">
             {TIMEFRAMES.map((tf) => (
               <button
                 key={tf}
                 onClick={() => setTimeframe(tf)}
-                className={`flex-1 rounded-lg border py-1.5 font-mono text-[11px] transition-colors ${
+                className={`shrink-0 rounded-lg border px-3 py-1.5 font-mono text-[10.5px] transition-colors ${
                   timeframe === tf ? "border-primary/40 bg-primary/12 text-primary" : "border-border text-muted-foreground"
                 }`}
               >

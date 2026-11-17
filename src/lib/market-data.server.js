@@ -2,8 +2,24 @@ import { MARKETS } from "@/lib/markets";
 import { buildSignal } from "@/lib/signals";
 
 const TTL = 90_000;
-const TICK_TTL = 15_000;
+const TICK_TTL = 30_000;
 const cache = new Map();
+
+// As fontes de preços bloqueiam rajadas: com o catálogo alargado, os pedidos
+// fazem-se em pequenos grupos em vez de dezenas ao mesmo tempo.
+export async function mapLimit(items, limit, fn) {
+  const output = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      output[index] = await fn(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return output;
+}
 
 function withCache(key, fn, ttl = TTL) {
   const hit = cache.get(key);
@@ -15,7 +31,9 @@ function withCache(key, fn, ttl = TTL) {
 }
 
 const TF_CONFIG = {
+  "5m": { interval: "5m", range: "5d", binance: "5m", bucket: 300_000 },
   "15m": { interval: "15m", range: "5d", binance: "15m", bucket: 900_000 },
+  "30m": { interval: "30m", range: "1mo", binance: "30m", bucket: 1_800_000 },
   "1h": { interval: "60m", range: "1mo", binance: "1h", bucket: 3_600_000 },
   "4h": { interval: "60m", range: "3mo", binance: "4h", aggregate: 4, bucket: 14_400_000 },
   "1d": { interval: "1d", range: "1y", binance: "1d", bucket: 86_400_000 },
@@ -23,10 +41,13 @@ const TF_CONFIG = {
 };
 
 const HTF_MAP = {
+  "5m": ["15m", "1h"],
   "15m": ["1h", "4h"],
+  "30m": ["4h", "1d"],
   "1h": ["4h", "1d"],
   "4h": ["1d", "1d"],
   "1d": ["1d", "1d"],
+  "1w": ["1w", "1w"],
 };
 
 function aggregate(candles, factor) {
@@ -113,7 +134,10 @@ function simulateCandles(asset, timeframe, count = 220) {
   const cfg = TF_CONFIG[timeframe] ?? TF_CONFIG["1h"];
   const seed = (asset.symbol + timeframe).split("").reduce((acc, ch) => acc + ch.charCodeAt(0) * 31, 7);
   const random = mulberry32(seed + Math.floor(Date.now() / 3_600_000));
-  const volatility = { "15m": 0.0016, "1h": 0.0035, "4h": 0.007, "1d": 0.013, "1w": 0.028 }[timeframe] ?? 0.0035;
+  const volatility =
+    { "5m": 0.0009, "15m": 0.0016, "30m": 0.0026, "1h": 0.0035, "4h": 0.007, "1d": 0.013, "1w": 0.028 }[
+      timeframe
+    ] ?? 0.0035;
   const target = asset.sample?.price ?? 100;
   const drift = (random() - 0.45) * volatility * 0.4;
   const now = Date.now();
@@ -206,36 +230,32 @@ export function loadQuotes() {
     async () => {
       const [binanceMap, yahooList] = await Promise.all([
         binanceTickers().catch(() => new Map()),
-        Promise.all(
-          MARKETS.filter((asset) => !asset.binance).map(async (asset) => [
-            asset.symbol,
-            await yahooTick(asset).catch(() => null),
-          ]),
-        ),
+        mapLimit(MARKETS.filter((asset) => !asset.binance), 6, async (asset) => [
+          asset.symbol,
+          await yahooTick(asset).catch(() => null),
+        ]),
       ]);
       const yahooMap = new Map(yahooList);
 
-      const quotes = await Promise.all(
-        MARKETS.map(async (asset) => {
-          const { candles, live: candlesLive } = await loadCandles(asset, "1d");
-          const last = candles[candles.length - 1];
-          const prev = candles[candles.length - 2] ?? last;
-          const dayChange = prev.c ? ((last.c - prev.c) / prev.c) * 100 : 0;
-          const tick = asset.binance ? binanceMap.get(asset.binance) : yahooMap.get(asset.symbol);
-          const price = tick?.price ?? last.c;
-          const change = tick ? tick.change : dayChange;
-          return {
-            symbol: asset.symbol,
-            name: asset.name,
-            market: asset.market,
-            digits: asset.digits,
-            price,
-            change: Number(change.toFixed(2)),
-            spark: tick?.spark?.length > 4 ? tick.spark : candles.slice(-30).map((c) => Number(c.c.toFixed(6))),
-            live: Boolean(tick) || candlesLive,
-          };
-        }),
-      );
+      const quotes = await mapLimit(MARKETS, 6, async (asset) => {
+        const { candles, live: candlesLive } = await loadCandles(asset, "1d");
+        const last = candles[candles.length - 1];
+        const prev = candles[candles.length - 2] ?? last;
+        const dayChange = prev.c ? ((last.c - prev.c) / prev.c) * 100 : 0;
+        const tick = asset.binance ? binanceMap.get(asset.binance) : yahooMap.get(asset.symbol);
+        const price = tick?.price ?? last.c;
+        const change = tick ? tick.change : dayChange;
+        return {
+          symbol: asset.symbol,
+          name: asset.name,
+          market: asset.market,
+          digits: asset.digits,
+          price,
+          change: Number(change.toFixed(2)),
+          spark: tick?.spark?.length > 4 ? tick.spark : candles.slice(-30).map((c) => Number(c.c.toFixed(6))),
+          live: Boolean(tick) || candlesLive,
+        };
+      });
 
       return {
         quotes,

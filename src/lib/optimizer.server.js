@@ -14,7 +14,7 @@ const RISK_PCT = 1;
 const MIN_TRADES = 8;
 const MAX_HOLD = 50;
 const WARMUP = 30;
-const CONCURRENCY = 6;
+const CONCURRENCY = 8;
 
 const CONFIGS = OPTIMIZER.stopAtr.flatMap((stopAtr) => OPTIMIZER.rr.map((rr) => ({ stopAtr, rr })));
 
