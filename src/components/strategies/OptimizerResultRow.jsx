@@ -11,7 +11,7 @@ export default function OptimizerResultRow({ result }) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-display text-[11.5px] font-medium leading-tight text-foreground">{result.name}</p>
         <p className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
-          {result.config} · {result.pair}
+          {result.config} · {result.target_count ?? 0} alvos
         </p>
       </div>
 

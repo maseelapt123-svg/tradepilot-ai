@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Sparkles, Trophy } from "lucide-react";
+import { Bot, Loader2, Sparkles, Trophy } from "lucide-react";
 import OptimizerResultRow from "@/components/strategies/OptimizerResultRow";
-import { optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
+import { applyBestSetupFn, optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
 import { MARKETS } from "@/lib/markets";
 import { OPTIMIZER, STRATEGY_COUNT } from "@/lib/strategies";
 import { fmtDate, fmtPct, fmtTime } from "@/lib/format";
@@ -20,6 +20,19 @@ export default function OptimizerRunner() {
       toast.success(`${data.approved} setup(s) aprovados na otimização`);
     },
     onError: () => toast.error("A otimização não terminou. Tenta outra vez."),
+  });
+
+  const apply = useMutation({
+    mutationFn: () => applyBestSetupFn(),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      toast.success(
+        `${data.setup} aplicada aos robôs · ${data.pairs} pares e ${
+          data.timeframe === "todos" ? `${data.timeframes} timeframes` : data.timeframe.toUpperCase()
+        }`,
+      );
+    },
+    onError: () => toast.error("Corre o otimizador antes de aplicar aos robôs."),
   });
 
   const run = mutation.data ?? query.data;
@@ -90,17 +103,32 @@ export default function OptimizerRunner() {
             </p>
           ) : null}
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">Resultados</span>
-            <button
-              type="button"
-              onClick={() => setOnlyApproved((value) => !value)}
-              className={`rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] transition-colors ${
-                onlyApproved ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground"
-              }`}
-            >
-              só aprovadas
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => apply.mutate()}
+                disabled={apply.isPending}
+                className="flex items-center gap-1 rounded-full border border-border bg-secondary/60 px-2 py-0.5 font-display text-[9.5px] font-medium text-foreground transition-opacity disabled:opacity-45"
+              >
+                {apply.isPending ? (
+                  <Loader2 className="h-2.5 w-2.5 animate-spin" strokeWidth={2.2} />
+                ) : (
+                  <Bot className="h-2.5 w-2.5 text-primary" strokeWidth={2.2} />
+                )}
+                Aos robôs
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyApproved((value) => !value)}
+                className={`rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] transition-colors ${
+                  onlyApproved ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground"
+                }`}
+              >
+                só aprovadas
+              </button>
+            </div>
           </div>
 
           <div className="divide-y divide-border/50">
