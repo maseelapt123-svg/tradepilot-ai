@@ -1,0 +1,153 @@
+{
+  "name": "MtAccount",
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "demo",
+        "real"
+      ],
+      "enumColors": [
+        "blue",
+        "red"
+      ],
+      "default": "demo"
+    },
+    "auto_send": {
+      "type": "boolean",
+      "default": true
+    },
+    "bridge_token": {
+      "type": "string"
+    },
+    "account_login": {
+      "type": "number"
+    },
+    "broker_server": {
+      "type": "string"
+    },
+    "currency": {
+      "type": "string"
+    },
+    "balance": {
+      "type": "number"
+    },
+    "equity": {
+      "type": "number"
+    },
+    "day_start_balance": {
+      "type": "number"
+    },
+    "day_key": {
+      "type": "string"
+    },
+    "last_seen_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "spreads_json": {
+      "type": "string"
+    },
+    "risk_per_trade": {
+      "type": "number",
+      "default": 1
+    },
+    "lot_mode": {
+      "type": "string",
+      "enum": [
+        "risk",
+        "fixed"
+      ],
+      "enumColors": [
+        "purple",
+        "blue"
+      ],
+      "default": "risk"
+    },
+    "fixed_lot": {
+      "type": "number",
+      "default": 0.01
+    },
+    "max_lot": {
+      "type": "number",
+      "default": 1
+    },
+    "max_positions": {
+      "type": "number",
+      "default": 4
+    },
+    "max_daily_loss_pct": {
+      "type": "number",
+      "default": 3
+    },
+    "max_spread_points": {
+      "type": "number",
+      "default": 30
+    },
+    "adjust_for_spread": {
+      "type": "boolean",
+      "default": true
+    },
+    "min_rr": {
+      "type": "number",
+      "default": 1.5
+    },
+    "deviation_points": {
+      "type": "number",
+      "default": 20
+    },
+    "magic": {
+      "type": "number",
+      "default": 730045
+    }
+  },
+  "required": [
+    "mode"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

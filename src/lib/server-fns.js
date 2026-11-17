@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth-middleware";
 import { MARKETS, getMarket } from "@/lib/markets";
 import { loadQuotes, loadQuoteMap, loadSignalBundle } from "@/lib/market-data.server";
 import { runOptimizer } from "@/lib/optimizer.server";
+import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import {
   STARTING_BALANCE,
   ensurePortfolio,
@@ -308,6 +309,8 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
 
     const chosen = candidates.slice(0, slots);
     const created = [];
+    let bridged = 0;
+    let bridgeNote = null;
     for (const signal of chosen) {
       const size = sizeByRisk(
         view.stats.equity,
@@ -330,15 +333,41 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
         opened_at: new Date().toISOString(),
       });
       created.push(position);
+
+      // Ponte MetaTrader: uma falha aqui nunca pode travar o ciclo simulado.
+      try {
+        const bridge = await queueSignalOrder(sdk, {
+          symbol: signal.symbol,
+          side: signal.direction,
+          price: signal.price,
+          sl: signal.stop_loss,
+          tp: signal.take_profit,
+          rr: signal.rr,
+          strategy: signal.strategy,
+          robot: robot.key,
+        });
+        if (bridge.queued) bridged += 1;
+        else if (!bridged) bridgeNote = bridge.reason;
+      } catch {
+        bridgeNote = "Ponte MetaTrader sem resposta";
+      }
     }
+
+    const baseMessage =
+      created.length > 0
+        ? `${created.length} entrada(s) aberta(s) pelo ${robot.name}.`
+        : "Nenhum setup com confirmações suficientes neste ciclo.";
+    const bridgeMessage = bridged
+      ? ` ${bridged} enviada(s) para o MT5.`
+      : bridgeNote
+        ? ` MT5: ${bridgeNote}.`
+        : "";
 
     return {
       opened: created.length,
+      bridged,
       evaluated: candidates.length,
-      message:
-        created.length > 0
-          ? `${created.length} entrada(s) aberta(s) pelo ${robot.name}.`
-          : "Nenhum setup com confirmações suficientes neste ciclo.",
+      message: `${baseMessage}${bridgeMessage}`,
       positions: created,
     };
   });

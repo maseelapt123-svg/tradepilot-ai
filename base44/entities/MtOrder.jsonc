@@ -1,0 +1,153 @@
+{
+  "name": "MtOrder",
+  "type": "object",
+  "properties": {
+    "symbol": {
+      "type": "string"
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "long",
+        "short"
+      ],
+      "enumColors": [
+        "green",
+        "red"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "sent",
+        "filled",
+        "closed",
+        "rejected",
+        "expired",
+        "cancelled"
+      ],
+      "enumColors": [
+        "yellow",
+        "blue",
+        "green",
+        "gray",
+        "red",
+        "gray",
+        "gray"
+      ],
+      "default": "pending"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "demo",
+        "real"
+      ],
+      "enumColors": [
+        "blue",
+        "red"
+      ],
+      "default": "demo"
+    },
+    "robot": {
+      "type": "string"
+    },
+    "strategy": {
+      "type": "string"
+    },
+    "risk_percent": {
+      "type": "number"
+    },
+    "volume": {
+      "type": "number"
+    },
+    "entry_hint": {
+      "type": "number"
+    },
+    "sl": {
+      "type": "number"
+    },
+    "tp": {
+      "type": "number"
+    },
+    "rr": {
+      "type": "number"
+    },
+    "spread_points": {
+      "type": "number"
+    },
+    "ticket": {
+      "type": "number"
+    },
+    "filled_price": {
+      "type": "number"
+    },
+    "message": {
+      "type": "string"
+    },
+    "attempts": {
+      "type": "number",
+      "default": 0
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "closed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "symbol",
+    "side",
+    "status",
+    "mode"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

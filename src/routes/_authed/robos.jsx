@@ -43,6 +43,14 @@ function RobotsScreen() {
 
       <ScanPanel robot2={robots.find((robot) => robot.key === "robo2")} />
 
+      <Link
+        to="/metatrader"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/[0.07] px-3.5 py-3"
+      >
+        <span className="font-display text-[12px] font-medium text-foreground">Enviar os sinais para o MetaTrader 5</span>
+        <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.1em] text-primary">configurar</span>
+      </Link>
+
       <p className="px-1 font-mono text-[9.5px] leading-relaxed text-muted-foreground">
         Os robôs executam sobre a conta simulada.{" "}
         <Link to="/estrategias" className="text-primary hover:underline">
