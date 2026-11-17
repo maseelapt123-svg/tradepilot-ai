@@ -28,7 +28,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
       <h2 className="font-display text-[12.5px] font-medium tracking-tight text-foreground">Configurar simulação</h2>
       <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
         As 41 setups do catálogo correm em todos os pares, em cada timeframe escolhido, e os trades entram por ordem na
-        mesma banca. Risco de 1% por trade, até 5 posições em simultâneo.
+        mesma banca. Risco de 1% por trade, até 30 posições em simultâneo.
       </p>
 
       <p className="mt-3 font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Banca inicial</p>

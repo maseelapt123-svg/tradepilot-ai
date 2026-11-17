@@ -9,13 +9,13 @@ import { TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
  * Simulador multi-setup e multi-timeframe: corre as 41 setups do catálogo (cada
  * uma com o stop × ATR e o R:R escolhidos pelo otimizador) em todos os pares e em
  * todos os timeframes escolhidos. Os trades de cada timeframe são aplicados por
- * ordem cronológica à mesma banca, com uma posição por par e até 5 em simultâneo.
+ * ordem cronológica à mesma banca, com uma posição por par e até 30 em simultâneo.
  */
 
 const WARMUP = 30;
 const RISK_PCT = 1;
 const SPREAD_ATR = 0.08;
-const MAX_OPEN = 5;
+const MAX_OPEN = 30;
 const MIN_BARS = 24;
 const MAX_BARS = 260;
 const MAX_CURVE_POINTS = 90;
