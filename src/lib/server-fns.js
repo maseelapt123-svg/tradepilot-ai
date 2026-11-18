@@ -303,9 +303,37 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
     if (!robot?.enabled) return finish({ opened: 0, evaluated: 0, message: "Robô desligado" });
 
     const view = await loadPortfolioView(sdk);
-    const openOfRobot = view.open.filter((p) => p.robot === robot.key).length;
+
+    // Saídas: stop e alvo de cada posição do robô são vigiados a cada ciclo. Sem isto as
+    // entradas antigas nunca fecham, o par fica ocupado e o robô deixa de abrir posições.
+    const quoteMap = await loadQuoteMap();
+    const closedIds = new Set();
+    let closedNow = 0;
+    for (const position of view.open.filter((p) => p.robot === robot.key)) {
+      const price = quoteMap.get(position.symbol)?.price;
+      if (!price) continue;
+      const long = position.side === "long";
+      const hitTp = position.take_profit && (long ? price >= position.take_profit : price <= position.take_profit);
+      const hitSl = position.stop_loss && (long ? price <= position.stop_loss : price >= position.stop_loss);
+      if (!hitTp && !hitSl) continue;
+      const exit = hitTp ? position.take_profit : position.stop_loss;
+      const diff = long ? exit - position.entry_price : position.entry_price - exit;
+      await sdk.entities.Position.update(position.id, {
+        status: "closed",
+        exit_price: Number(exit.toFixed(6)),
+        pnl: Number((diff * position.size).toFixed(2)),
+        pnl_pct: Number(((diff / position.entry_price) * 100).toFixed(2)),
+        closed_at: new Date().toISOString(),
+        closed_reason: hitTp ? "Alvo atingido" : "Stop atingido",
+      });
+      closedIds.add(position.id);
+      closedNow += 1;
+    }
+    const closedNote = closedNow ? ` Fechou ${closedNow} posição(ões) no stop/alvo.` : "";
+
+    const openOfRobot = view.open.filter((p) => p.robot === robot.key && !closedIds.has(p.id)).length;
     const slots = robot.max_positions > 0 ? Math.max(robot.max_positions - openOfRobot, 0) : 8;
-    if (!slots) return finish({ opened: 0, evaluated: 0, message: "Limite de posições atingido" });
+    if (!slots) return finish({ opened: 0, evaluated: 0, message: `Limite de posições atingido.${closedNote}` });
 
     const chosenPairs = robot.pairs ?? [];
     const universe =
@@ -319,26 +347,52 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
       return finish({ opened: 0, evaluated: 0, message: "Sem pares atribuídos — escolhe pares em «Vários pares»." });
     }
 
-    const bundles = await mapLimit(universe, 6, (asset) => loadSignalBundle(asset, "1h").catch(() => null));
+    // Timeframe do setup aplicado pelo otimizador (quando é um só); «todos» corre em 1h.
+    const entryTf = robot.setup_timeframe && robot.setup_timeframe !== "todos" ? robot.setup_timeframe : "1h";
+    const scan = (assets) => mapLimit(assets, 6, (asset) => loadSignalBundle(asset, entryTf).catch(() => null));
+    const collect = (bundles) =>
+      bundles
+        .filter(Boolean)
+        .map((b) => b.signal)
+        .filter((signal) => signal.direction !== "neutral")
+        .sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
+
+    const minC = robot.min_confirmations ?? 9;
+    const pick = (signals) => {
+      const strict = signals
+        .filter((signal) => signal.twelve >= minC && signal.sniper >= 12)
+        .filter((signal) => !robot.remove_negatives || (signal.rr >= 1.5 && signal.sniper >= 13));
+      // Alinhar todas as confirmações no mesmo instante é raro: quando nada chega ao limite
+      // o robô segue o melhor sinal disponível em vez de ficar parado.
+      const fallback = signals.filter((signal) => signal.twelve >= Math.max(minC - 2, 6) && signal.sniper >= 10);
+      return { strict, chosen: strict.length ? strict : fallback };
+    };
+
+    const openSymbols = new Set(view.open.filter((p) => !closedIds.has(p.id)).map((p) => p.symbol));
+    const free = (signals) => signals.filter((signal) => !openSymbols.has(signal.symbol));
+
+    let scanned = universe;
+    let scored = collect(await scan(universe));
+    let tier = pick(scored);
+    let candidates = free(tier.chosen);
+
+    // Os pares do setup são uma preferência: sem par livre com sinal, o robô vai ao resto do mercado.
+    const rest = MARKETS.filter((asset) => !universe.some((item) => item.symbol === asset.symbol));
+    if (!candidates.length && rest.length) {
+      const extra = collect(await scan(rest));
+      if (extra.length) {
+        scored = [...scored, ...extra].sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
+        scanned = [...universe, ...rest];
+        tier = pick(scored);
+        candidates = free(tier.chosen);
+      }
+    }
 
     // Os melhores candidatos que ficaram perto do limite, para se perceber o ciclo vazio.
-    const nearMisses = bundles
-      .filter(Boolean)
-      .map((b) => b.signal)
-      .filter((signal) => signal.direction !== "neutral")
-      .sort((a, b) => b.twelve - a.twelve)
-      .slice(0, 2)
-      .map((signal) => `${signal.symbol} ${signal.twelve}/12 · ${signal.sniper}/20`);
+    const nearMisses = scored.slice(0, 2).map((signal) => `${signal.symbol} ${signal.twelve}/12 · ${signal.sniper}/20`);
     const near = nearMisses.length ? `melhor: ${nearMisses.join(", ")}` : "nenhum par com direção definida";
 
-    const candidates = bundles
-      .filter(Boolean)
-      .map((b) => b.signal)
-      .filter((signal) => signal.direction !== "neutral")
-      .filter((signal) => signal.twelve >= (robot.min_confirmations ?? 9) && signal.sniper >= 12)
-      .filter((signal) => !robot.remove_negatives || (signal.rr >= 1.5 && signal.sniper >= 13))
-      .filter((signal) => !view.open.some((p) => p.symbol === signal.symbol))
-      .sort((a, b) => b.sniper - a.sniper);
+    const strict = tier.strict;
 
     const chosen = candidates.slice(0, slots);
     const created = [];
@@ -388,8 +442,10 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
 
     const baseMessage =
       created.length > 0
-        ? `${created.length} entrada(s) aberta(s) pelo ${robot.name}.`
-        : `Nenhum par passou o limite (${robot.min_confirmations ?? 9}/12 e Sniper 12/20) em ${universe.length} pares.`;
+        ? `${created.length} entrada(s) aberta(s) pelo ${robot.name}${
+            strict.length ? "" : ` com o filtro alargado (${candidates[0].twelve}/12 · ${candidates[0].sniper}/20)`
+          }.${closedNote}`
+        : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
     const bridgeMessage = bridged
       ? ` ${bridged} enviada(s) para o MT5.`
       : bridgeNote
@@ -399,7 +455,7 @@ export const runRobotCycleFn = createServerFn({ method: "POST" })
     return finish({
       opened: created.length,
       bridged,
-      scanned: universe.length,
+      scanned: scanned.length,
       evaluated: candidates.length,
       near: created.length ? null : near,
       message: `${baseMessage}${bridgeMessage}`,
