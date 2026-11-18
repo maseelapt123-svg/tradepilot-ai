@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { MARKETS, getMarket } from "@/lib/markets";
-import { loadQuotes, loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
+import { loadCandles, loadQuotes, loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
+import { detectPatterns, trendOf } from "@/lib/indicators";
 import { runOptimizer } from "@/lib/optimizer.server";
 import { decodeResults } from "@/lib/optimizer-format";
 import { buildSetupPatch, persistOptimizerRun } from "@/lib/optimizer-shared";
@@ -291,6 +292,53 @@ export const scanPairsFn = createServerFn({ method: "POST" })
     const bundles = await mapLimit(assets, 6, (asset) => loadSignalBundle(asset, "1h").catch(() => null));
     const results = bundles.filter(Boolean).map((b) => b.signal);
     return { results: results.sort((a, b) => b.sniper - a.sniper), count: results.length };
+  });
+
+// Scanner de padrões: lê as velas fechadas de cada ativo do mercado escolhido e
+// devolve apenas os que têm padrão, com a direção de cada um.
+export const scanPatternsFn = createServerFn({ method: "GET" })
+  .validator(z.object({ market: z.string().max(12).optional(), timeframe: TIMEFRAME.optional() }))
+  .middleware([requireUser])
+  .handler(async ({ data }) => {
+    const market = data?.market && data.market !== "all" ? data.market : null;
+    const timeframe = data?.timeframe ?? "1h";
+    const assets = MARKETS.filter((asset) => !market || asset.market === market);
+
+    const rows = await mapLimit(assets, 6, async (asset) => {
+      try {
+        const { candles, live } = await loadCandles(asset, timeframe);
+        if (!candles || candles.length < 5) return null;
+        const patterns = detectPatterns(candles);
+        if (!patterns.length) return null;
+        return {
+          symbol: asset.symbol,
+          name: asset.name,
+          market: asset.market,
+          digits: asset.digits,
+          price: candles[candles.length - 1].c,
+          trend: trendOf(candles),
+          patterns,
+          directional: patterns.filter((pattern) => pattern.dir !== "neutral").length,
+          live,
+        };
+      } catch {
+        return null;
+      }
+    });
+
+    const found = rows
+      .filter(Boolean)
+      .sort(
+        (a, b) =>
+          b.directional - a.directional ||
+          b.patterns.length - a.patterns.length ||
+          a.symbol.localeCompare(b.symbol),
+      );
+    return {
+      rows: found,
+      scanned: assets.length,
+      live: found.length > 0 && found.every((row) => row.live),
+    };
   });
 
 function parseRun(row) {

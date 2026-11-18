@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { RefreshCw, Search } from "lucide-react";
+import { Calculator, RefreshCw, ScanLine, Search } from "lucide-react";
 import AssetRow from "@/components/markets/AssetRow";
 import AccountStrip from "@/components/markets/AccountStrip";
 import DailyBriefCard from "@/components/markets/DailyBriefCard";
@@ -68,6 +68,25 @@ function MarketsScreen() {
       </section>
 
       <DailyBriefCard briefing={briefingQuery.data} loading={briefingQuery.isLoading} />
+
+      <section className="grid grid-cols-2 gap-2">
+        <Link
+          to="/padroes"
+          className="rounded-2xl border border-border bg-card/50 px-3.5 py-3 transition-colors hover:border-primary/30 hover:bg-card"
+        >
+          <ScanLine className="h-4 w-4 text-primary" strokeWidth={1.9} />
+          <p className="mt-2 font-display text-[12.5px] font-medium text-foreground">Scanner de padrões</p>
+          <p className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">velas · 5m a 1D</p>
+        </Link>
+        <Link
+          to="/calculadora"
+          className="rounded-2xl border border-border bg-card/50 px-3.5 py-3 transition-colors hover:border-primary/30 hover:bg-card"
+        >
+          <Calculator className="h-4 w-4 text-primary" strokeWidth={1.9} />
+          <p className="mt-2 font-display text-[12.5px] font-medium text-foreground">Calculadora</p>
+          <p className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">tamanho · risco</p>
+        </Link>
+      </section>
 
       <section>
         <div className="flex items-center justify-between">
