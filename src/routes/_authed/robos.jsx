@@ -21,7 +21,7 @@ function RobotsScreen() {
       <header>
         <h1 className="font-display text-[19px] font-medium tracking-tight text-foreground">Robôs</h1>
         <p className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-muted-foreground">
-          simulação · conta demo
+          simulação · ciclo automático 5 min
         </p>
       </header>
 

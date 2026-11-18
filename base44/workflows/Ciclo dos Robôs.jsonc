@@ -1,0 +1,45 @@
+{
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "*/5 * * * *",
+      "one_time_date": null,
+      "timezone": "Europe/Lisbon",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "description": "De 5 em 5 minutos os dois rob\u00f4s fecham o que bateu no stop ou no alvo e procuram novas entradas, com o registo de cada ciclo.",
+  "name": "Ciclo dos Rob\u00f4s",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "ciclo_dos_robos",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_cycle": {
+          "call": "invoke_server_route",
+          "with": {
+            "path": "/api/robots/cycle",
+            "method": "POST"
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Ciclo dos rob\u00f4s",
+            "description": "Fecha stop/alvo e abre novas entradas"
+          }
+        }
+      }
+    ]
+  }
+}
