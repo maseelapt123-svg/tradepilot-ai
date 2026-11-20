@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import MtStatusCard from "@/components/mt/MtStatusCard";
@@ -71,13 +72,18 @@ function MetaTraderScreen() {
     onError: () => toast.error("Não foi possível desligar a conta"),
   });
   const syncCloud = useMutation({
-    mutationFn: () => syncMetaApiNow(),
-    onSuccess: (data) => {
+    mutationFn: (options) => syncMetaApiNow(),
+    onSuccess: (data, options) => {
       invalidate();
-      if (data?.result?.error) toast.error(data.result.error);
-      else toast.success("Conta sincronizada");
+      if (data?.result?.error) {
+        if (!options?.silent) toast.error(data.result.error);
+        return;
+      }
+      if (!options?.silent) toast.success("Conta sincronizada");
     },
-    onError: (error) => toast.error(error?.message ?? "Não foi possível sincronizar"),
+    onError: (error, options) => {
+      if (!options?.silent) toast.error(error?.message ?? "Não foi possível sincronizar");
+    },
   });
 
   const state = query.data;
@@ -87,6 +93,21 @@ function MetaTraderScreen() {
     ? Date.now() - new Date(account.last_seen_at).getTime() < 180_000
     : false;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+  // Enquanto a conta não estiver ligada, tenta sozinha a cada 30 s.
+  const lastAuto = useRef(0);
+  const cloudPending =
+    Boolean(account?.metaapi_account_id) &&
+    account?.connection === "metaapi" &&
+    account?.metaapi_status !== "CONNECTED";
+
+  useEffect(() => {
+    if (!cloudPending || syncCloud.isPending) return;
+    const now = Date.now();
+    if (now - lastAuto.current < 30_000) return;
+    lastAuto.current = now;
+    syncCloud.mutate({ silent: true });
+  }, [cloudPending, syncCloud.isPending, syncCloud.mutate]);
 
   return (
     <div className="space-y-5">
@@ -118,7 +139,8 @@ function MetaTraderScreen() {
             connecting={connectCloud.isPending}
             onDisconnect={() => disconnectCloud.mutate()}
             disconnecting={disconnectCloud.isPending}
-            onSync={() => syncCloud.mutate()}
+            onReconnect={() => disconnectCloud.mutate()}
+            onSync={() => syncCloud.mutate({})}
             syncing={syncCloud.isPending}
           />
           <MtRiskCard key={account.id} account={account} onSave={save.mutate} saving={save.isPending} />

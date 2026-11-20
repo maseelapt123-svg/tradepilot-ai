@@ -17,6 +17,7 @@ export default function MtCloudCard({
   connecting,
   onDisconnect,
   disconnecting,
+  onReconnect,
   onSync,
   syncing,
 }) {
@@ -27,6 +28,7 @@ export default function MtCloudCard({
 
   const linked = Boolean(account?.metaapi_account_id);
   const status = STATUS[account?.metaapi_status] ?? null;
+  const failed = account?.metaapi_status === "DISCONNECTED" || Boolean(account?.metaapi_error);
 
   const submit = () => {
     if (!login || !password || !server) return;
@@ -71,8 +73,24 @@ export default function MtCloudCard({
             <Cell label="Região" value={account.metaapi_region || "—"} />
           </div>
 
-          {account.metaapi_error ? (
-            <p className="mt-2 font-mono text-[9px] leading-relaxed text-down">{account.metaapi_error}</p>
+          {failed ? (
+            <div className="mt-2 rounded-xl border border-down/30 bg-down/[0.07] px-3 py-2">
+              <p className="font-mono text-[9px] leading-relaxed text-down">
+                {account.metaapi_error || "A conta não ficou ligada. Confirma o login, a password e o servidor."}
+              </p>
+              <button
+                type="button"
+                onClick={onReconnect}
+                disabled={disconnecting}
+                className="mt-2 w-full rounded-lg border border-down/40 py-1.5 font-display text-[11px] font-semibold text-down disabled:opacity-60"
+              >
+                Ligar conta
+              </button>
+            </div>
+          ) : account.metaapi_status && account.metaapi_status !== "CONNECTED" ? (
+            <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
+              A MetaAPI está a ligar a conta, isto leva 1 a 2 minutos. A ligação é tentada automaticamente.
+            </p>
           ) : null}
 
           <div className="mt-3 flex gap-2">
