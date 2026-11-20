@@ -21,18 +21,16 @@ export default function MtCloudCard({
   onSync,
   syncing,
 }) {
-  const [platform, setPlatform] = useState(account?.metaapi_platform ?? "mt5");
-  const [login, setLogin] = useState("");
-  const [password, setPassword] = useState("");
-  const [server, setServer] = useState(account?.broker_server ?? "");
+  const [accountId, setAccountId] = useState("");
 
   const linked = Boolean(account?.metaapi_account_id);
   const status = STATUS[account?.metaapi_status] ?? null;
   const failed = account?.metaapi_status === "DISCONNECTED" || Boolean(account?.metaapi_error);
 
   const submit = () => {
-    if (!login || !password || !server) return;
-    onConnect({ platform, login, password, server });
+    const value = accountId.trim();
+    if (value.length < 20) return;
+    onConnect({ accountId: value });
   };
 
   return (
@@ -128,69 +126,22 @@ export default function MtCloudCard({
         </>
       ) : (
         <>
-          <div className="mt-3 grid grid-cols-2 gap-1.5">
-            {[
-              { key: "mt5", label: "MetaTrader 5" },
-              { key: "mt4", label: "MetaTrader 4" },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setPlatform(item.key)}
-                className={`rounded-xl border py-2 font-display text-[11.5px] transition-colors ${
-                  platform === item.key
-                    ? "border-primary/40 bg-primary/15 text-primary"
-                    : "border-border text-muted-foreground"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-2 space-y-2">
-            <label className="block">
-              <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
-                Número da conta
-              </span>
-              <input
-                value={login}
-                onChange={(event) => setLogin(event.target.value.replace(/\D/g, ""))}
-                inputMode="numeric"
-                placeholder="367906877"
-                className={INPUT}
-              />
-            </label>
-            <label className="block">
-              <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
-                Password do broker
-              </span>
-              <input
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                type="password"
-                autoComplete="off"
-                placeholder="••••••••"
-                className={INPUT}
-              />
-            </label>
-            <label className="block">
-              <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
-                Servidor
-              </span>
-              <input
-                value={server}
-                onChange={(event) => setServer(event.target.value)}
-                placeholder="ICMarketsSC-Demo"
-                className={INPUT}
-              />
-            </label>
-          </div>
+          <label className="mt-3 block">
+            <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
+              ID da conta MetaAPI
+            </span>
+            <input
+              value={accountId}
+              onChange={(event) => setAccountId(event.target.value.trim())}
+              placeholder="63f949a3-021b-4b4f-9596-15356d2645af"
+              className={INPUT}
+            />
+          </label>
 
           <button
             type="button"
             onClick={submit}
-            disabled={connecting || !login || !password || !server}
+            disabled={connecting || accountId.length < 20}
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 py-2.5 font-display text-[12px] font-semibold text-primary disabled:opacity-50"
           >
             {connecting ? (
@@ -202,8 +153,8 @@ export default function MtCloudCard({
           </button>
 
           <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
-            Usa a password de investidor para só leitura ou a password principal para permitir ordens. A password é
-            enviada para a MetaAPI e não fica guardada na app.
+            Cria a conta em app.metaapi.cloud com o login, a password e o servidor do MT5 e copia o ID da conta para
+            aqui. A MetaAPI trata da ligação ao broker; a app só recebe saldo e envia ordens.
           </p>
         </>
       )}

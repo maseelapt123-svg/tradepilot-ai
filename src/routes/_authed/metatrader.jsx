@@ -9,8 +9,8 @@ import MtSetupCard from "@/components/mt/MtSetupCard";
 import MtCloudCard from "@/components/mt/MtCloudCard";
 import {
   cancelMtOrder,
-  connectMetaApiAccount,
   disconnectMetaApiAccount,
+  linkMetaApiAccount,
   getMtState,
   resetBridgeTokenFn,
   retryMtOrder,
@@ -56,10 +56,10 @@ function MetaTraderScreen() {
     },
   });
   const connectCloud = useMutation({
-    mutationFn: (data) => connectMetaApiAccount({ data }),
+    mutationFn: (data) => linkMetaApiAccount({ data }),
     onSuccess: () => {
       invalidate();
-      toast.success("Conta enviada para a MetaAPI — a ligação leva alguns minutos");
+      toast.success("Conta MetaAPI ligada");
     },
     onError: (error) => toast.error(error?.message ?? "Não foi possível ligar a conta"),
   });

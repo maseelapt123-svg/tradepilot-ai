@@ -2,13 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { MT_DEFAULT_SETTINGS, loadMtAccount, mtDayKey, newBridgeToken } from "@/lib/mt-bridge.server";
-import {
-  createCloudAccount,
-  deployCloudAccount,
-  metaApiReady,
-  removeCloudAccount,
-  runCloudBridge,
-} from "@/lib/metaapi.server";
+import { metaApiReady, readCloudAccount, runCloudBridge } from "@/lib/metaapi.server";
 
 const Settings = z.object({
   enabled: z.boolean().optional(),
@@ -126,19 +120,12 @@ export const retryMtOrder = createServerFn({ method: "POST" })
   });
 
 /**
- * Liga a conta MetaTrader pela MetaAPI: cria a conta na nuvem, publica-a e guarda
- * o id. A password do broker vai só para a MetaAPI, nunca fica na base de dados.
+ * Liga uma conta que já existe no espaço da MetaAPI do token: lê os dados da conta
+ * na nuvem e guarda o id. A conta é criada e alimentada no painel da MetaAPI.
  */
-export const connectMetaApiAccount = createServerFn({ method: "POST" })
+export const linkMetaApiAccount = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(
-    z.object({
-      platform: z.enum(["mt4", "mt5"]),
-      login: z.string().regex(/^\d{3,20}$/),
-      password: z.string().min(3).max(64),
-      server: z.string().min(2).max(64),
-    }),
-  )
+  .validator(z.object({ accountId: z.string().regex(/^[0-9a-fA-F-]{20,40}$/) }))
   .handler(async ({ data, context }) => {
     const sdk = context.getBase44();
     const existing =
@@ -149,30 +136,17 @@ export const connectMetaApiAccount = createServerFn({ method: "POST" })
         day_key: mtDayKey(),
       }));
 
-    if (existing.metaapi_account_id) {
-      await removeCloudAccount(existing.metaapi_account_id).catch(() => null);
-    }
-
-    const created = await createCloudAccount({
-      platform: data.platform,
-      login: data.login,
-      password: data.password,
-      server: data.server,
-      name: `Meridian ${data.login}`,
-      magic: Number(existing.magic) || 730045,
-    });
-
-    await deployCloudAccount(created.id).catch(() => null);
+    const cloud = await readCloudAccount(data.accountId);
 
     return sdk.entities.MtAccount.update(existing.id, {
       connection: "metaapi",
-      metaapi_account_id: created.id,
-      metaapi_platform: data.platform,
-      metaapi_status: "CONNECTING",
-      metaapi_region: "",
+      metaapi_account_id: data.accountId,
+      metaapi_platform: cloud?.platform === "mt4" ? "mt4" : "mt5",
+      metaapi_status: cloud?.connectionStatus ?? "CONNECTING",
+      metaapi_region: cloud?.region ?? "",
       metaapi_error: "",
-      account_login: Number(data.login),
-      broker_server: data.server,
+      account_login: Number(cloud?.login) || null,
+      broker_server: cloud?.server ?? "",
       last_seen_at: null,
     });
   });
@@ -183,10 +157,6 @@ export const disconnectMetaApiAccount = createServerFn({ method: "POST" })
     const sdk = context.getBase44();
     const account = await loadMtAccount(sdk);
     if (!account) throw Object.assign(new Error("Ponte não configurada"), { status: 404 });
-
-    if (account.metaapi_account_id) {
-      await removeCloudAccount(account.metaapi_account_id).catch(() => null);
-    }
 
     return sdk.entities.MtAccount.update(account.id, {
       connection: "ea",

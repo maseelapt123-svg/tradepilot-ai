@@ -79,6 +79,28 @@ export function removeCloudAccount(accountId) {
   return call(`${PROVISIONING}/users/current/accounts/${accountId}`, { method: "DELETE" });
 }
 
+/** Procura no espaço do token uma conta já criada com este login. */
+export async function findCloudAccount(login) {
+  const list = await call(`${PROVISIONING}/users/current/accounts`);
+  const match = (Array.isArray(list) ? list : []).find((item) => String(item.login) === String(login));
+  if (!match) return null;
+  return {
+    id: match._id ?? match.id,
+    region: match.region ?? "",
+    state: match.state ?? "",
+    connectionStatus: match.connectionStatus ?? "",
+    server: match.server ?? "",
+  };
+}
+
+/** Atualiza a password e o servidor de uma conta existente, para a MetaAPI voltar a tentar a ligação. */
+export function updateCloudAccountCredentials(accountId, { password, server }) {
+  return call(`${PROVISIONING}/users/current/accounts/${accountId}`, {
+    method: "PUT",
+    body: { password, server },
+  });
+}
+
 export function readAccountInfo(region, accountId) {
   return call(clientUrl(region, accountId, "account-information"));
 }
