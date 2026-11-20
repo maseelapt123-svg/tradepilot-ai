@@ -139,6 +139,100 @@ export function readSymbolPrice(region, accountId, symbol) {
   return call(clientUrl(region, accountId, `symbols/${encodeURIComponent(symbol)}/current-price`));
 }
 
+/** Lista de símbolos do broker, guardada uns minutos por conta. */
+const SYMBOL_TTL = 5 * 60 * 1000;
+const symbolCache = new Map();
+
+export async function readSymbols(region, accountId) {
+  const cached = symbolCache.get(accountId);
+  if (cached && Date.now() - cached.at < SYMBOL_TTL) return cached.list;
+
+  const list = await call(clientUrl(region, accountId, "symbols")).catch(() => []);
+  const names = Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
+  symbolCache.set(accountId, { at: Date.now(), list: names });
+  return names;
+}
+
+function normalizeSymbol(value) {
+  return String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+// O mesmo instrumento tem nomes diferentes em cada broker: ouro é XAUUSD ou GOLD,
+// o índice alemão é GER40, DE40 ou DAX40, a prata é XAGUSD ou SILVER.
+const SYMBOL_ALIASES = {
+  XAUUSD: ["GOLD", "XAU"],
+  XAGUSD: ["SILVER", "XAG"],
+  XPTUSD: ["PLATINUM", "XPT"],
+  XPDUSD: ["PALLADIUM", "XPD"],
+  US500: ["SPX500", "SP500", "SPX"],
+  US100: ["NAS100", "USTEC", "NDX100"],
+  US30: ["DJ30", "DOW30", "WS30"],
+  US2000: ["RUSSELL2000", "RUT"],
+  GER40: ["DE40", "DAX40", "GER30", "DAX30", "DE30"],
+  UK100: ["FTSE100", "GB100"],
+  EU50: ["STOXX50", "ESX50"],
+  FRA40: ["CAC40", "FR40"],
+  ES35: ["ESP35", "IBEX35"],
+  JP225: ["JPN225", "NIKKEI"],
+  HK50: ["HSI", "HKG33"],
+  AU200: ["AUS200", "ASX200"],
+  KR200: ["KOSPI"],
+  BTCUSD: ["BTC"],
+  ETHUSD: ["ETH"],
+  SOLUSD: ["SOL"],
+  XRPUSD: ["XRP"],
+  BNBUSD: ["BNB"],
+  DOGEUSD: ["DOGE", "DOG"],
+  ADAUSD: ["ADA"],
+  AVAXUSD: ["AVAX", "AVA"],
+  LINKUSD: ["LINK", "LNK"],
+  LTCUSD: ["LTC"],
+  DOTUSD: ["DOT"],
+  BCHUSD: ["BCH"],
+  ATOMUSD: ["ATOM", "ATM"],
+  NEARUSD: ["NEAR", "NER"],
+  APTUSD: ["APT"],
+};
+
+/**
+ * Encontra o nome que o broker usa para o par. Muitos brokers põem prefixos ou
+ * sufixos (EURUSD.a, EURUSDm, mEURUSD, US500.cash) e o nome do sinal não existe
+ * tal e qual — sem isto a ordem é recusada por símbolo inexistente.
+ * Devolve null quando o broker não tem nada parecido.
+ */
+export async function resolveSymbol(region, accountId, symbol) {
+  const names = await readSymbols(region, accountId);
+  if (!names.length) return symbol;
+
+  const exact = names.find((name) => name === symbol) ?? names.find((name) => normalizeSymbol(name) === normalizeSymbol(symbol));
+  if (exact) return exact;
+
+  const wanted = String(symbol).toUpperCase();
+  const normWanted = normalizeSymbol(wanted);
+  const bases = [normWanted, ...(SYMBOL_ALIASES[wanted] ?? []).map(normalizeSymbol)];
+  // A moeda de cotação evita trocar ADAUSD por ADAJPY.
+  const quote = normWanted.match(/(USD|EUR|JPY|GBP|CHF|AUD|CAD|NZD)$/)?.[0] ?? "";
+
+  for (const base of bases) {
+    const matches = names.filter((name) => {
+      const norm = normalizeSymbol(name);
+      return norm.startsWith(base) || norm.endsWith(base);
+    });
+    if (matches.length) {
+      // Preferir a mesma moeda de cotação, depois o nome mais próximo (NAS100 antes de NAS100ft).
+      matches.sort((a, b) => {
+        const na = normalizeSymbol(a);
+        const nb = normalizeSymbol(b);
+        const qa = quote && na.endsWith(quote) ? 0 : 1;
+        const qb = quote && nb.endsWith(quote) ? 0 : 1;
+        return qa - qb || na.length - nb.length || a.localeCompare(b);
+      });
+      return matches[0];
+    }
+  }
+  return null;
+}
+
 export function sendTrade(region, accountId, trade) {
   return call(clientUrl(region, accountId, "trade"), { method: "POST", body: trade });
 }
@@ -211,17 +305,28 @@ export async function dispatchCloudOrders(sdk, account) {
 
   for (const order of queue) {
     try {
-      if (openSymbols.has(order.symbol)) {
+      // O par pode existir no broker com outro nome (sufixo/prefixo).
+      const brokerSymbol = await resolveSymbol(region, accountId, order.symbol).catch(() => order.symbol);
+      if (!brokerSymbol) {
         await sdk.entities.MtOrder.update(order.id, {
           status: "rejected",
-          message: `${order.symbol} já está aberto na conta`,
+          message: `${order.symbol} não existe neste broker`,
         });
         failed += 1;
         continue;
       }
 
-      const spec = await readSymbolSpecification(region, accountId, order.symbol);
-      const price = await readSymbolPrice(region, accountId, order.symbol);
+      if (openSymbols.has(brokerSymbol)) {
+        await sdk.entities.MtOrder.update(order.id, {
+          status: "rejected",
+          message: `${brokerSymbol} já está aberto na conta`,
+        });
+        failed += 1;
+        continue;
+      }
+
+      const spec = await readSymbolSpecification(region, accountId, brokerSymbol);
+      const price = await readSymbolPrice(region, accountId, brokerSymbol);
       const volume = volumeFor({ ...account, equity }, order, spec, price);
       if (!volume) {
         await sdk.entities.MtOrder.update(order.id, {
@@ -234,7 +339,7 @@ export async function dispatchCloudOrders(sdk, account) {
 
       const trade = {
         actionType: order.side === "long" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
-        symbol: order.symbol,
+        symbol: brokerSymbol,
         volume,
         stopLoss: Number(order.sl) || undefined,
         takeProfit: Number(order.tp) || undefined,
@@ -268,9 +373,12 @@ export async function dispatchCloudOrders(sdk, account) {
         filled_price: Number.isFinite(entry) && entry > 0 ? Number(entry.toFixed(6)) : null,
         sent_at: new Date().toISOString(),
         attempts: Number(order.attempts ?? 0) + 1,
-        message: "executada na nuvem",
+        message:
+          brokerSymbol === order.symbol
+            ? "executada na nuvem"
+            : `executada na nuvem como ${brokerSymbol}`,
       });
-      openSymbols.add(order.symbol);
+      openSymbols.add(brokerSymbol);
       sent += 1;
     } catch (error) {
       failed += 1;
