@@ -181,15 +181,25 @@ export const disconnectMetaApiAccount = createServerFn({ method: "POST" })
  */
 export const saveMetaApiCredentials = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ password: z.string().min(1).max(64) }))
+  .validator(
+    z.object({
+      login: z.string().regex(/^\d{3,12}$/).optional(),
+      server: z.string().min(3).max(60).optional(),
+      password: z.string().min(1).max(64),
+    }),
+  )
   .handler(async ({ data, context }) => {
     const sdk = context.getBase44();
     const account = await loadMtAccount(sdk);
     if (!account?.metaapi_account_id) throw Object.assign(new Error("Sem conta MetaAPI ligada"), { status: 404 });
 
+    const login = data.login ?? (account.account_login ? String(account.account_login) : undefined);
+    const server = data.server ?? (account.broker_server || undefined);
+
     await updateCloudAccountCredentials(account.metaapi_account_id, {
+      login,
       password: data.password,
-      server: account.broker_server || undefined,
+      server,
     });
     await deployCloudAccount(account.metaapi_account_id).catch(() => null);
 
@@ -197,6 +207,8 @@ export const saveMetaApiCredentials = createServerFn({ method: "POST" })
     return sdk.entities.MtAccount.update(account.id, {
       metaapi_status: cloud?.connectionStatus ?? "CONNECTING",
       metaapi_error: "",
+      account_login: login ? Number(login) : account.account_login,
+      broker_server: server ?? account.broker_server,
       last_seen_at: null,
     });
   });

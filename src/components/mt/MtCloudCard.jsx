@@ -75,6 +75,7 @@ export default function MtCloudCard({
 
           {account.metaapi_status === "CONNECTED" ? null : (
             <MtCredentialsForm
+              account={account}
               error={account.metaapi_error}
               onSave={onSaveCredentials}
               saving={savingCredentials}

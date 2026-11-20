@@ -93,12 +93,12 @@ export async function findCloudAccount(login) {
   };
 }
 
-/** Atualiza a password e o servidor de uma conta existente, para a MetaAPI voltar a tentar a ligação. */
-export function updateCloudAccountCredentials(accountId, { password, server }) {
-  return call(`${PROVISIONING}/users/current/accounts/${accountId}`, {
-    method: "PUT",
-    body: { password, server },
-  });
+/** Atualiza login, password e servidor de uma conta existente, para a MetaAPI voltar a tentar a ligação. */
+export function updateCloudAccountCredentials(accountId, { login, password, server }) {
+  const body = { password };
+  if (login) body.login = String(login);
+  if (server) body.server = server;
+  return call(`${PROVISIONING}/users/current/accounts/${accountId}`, { method: "PUT", body });
 }
 
 export function readAccountInfo(region, accountId) {

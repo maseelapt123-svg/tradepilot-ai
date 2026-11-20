@@ -4,12 +4,16 @@ import { KeyRound, Loader2 } from "lucide-react";
 const INPUT =
   "mt-1 h-10 w-full rounded-xl border border-border bg-secondary/40 px-3 font-mono text-[12px] text-foreground outline-none transition-colors focus:border-primary/50";
 
-export default function MtCredentialsForm({ error, onSave, saving }) {
+export default function MtCredentialsForm({ account, error, onSave, saving }) {
+  const [login, setLogin] = useState(account?.account_login ? String(account.account_login) : "");
+  const [server, setServer] = useState(account?.broker_server ?? "");
   const [password, setPassword] = useState("");
+
+  const ready = /^\d{3,12}$/.test(login.trim()) && server.trim().length >= 3 && password.trim().length > 0;
+
   const submit = () => {
-    const value = password.trim();
-    if (!value) return;
-    onSave({ password: value });
+    if (!ready) return;
+    onSave({ login: login.trim(), server: server.trim(), password: password.trim() });
   };
 
   return (
@@ -18,11 +22,33 @@ export default function MtCredentialsForm({ error, onSave, saving }) {
         <p className="mb-2 font-mono text-[9px] leading-relaxed text-down">{error}</p>
       ) : (
         <p className="mb-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
-          A conta ainda não está ligada na MetaAPI. Confirma o login e o servidor e coloca a password do MT5.
+          A conta ainda não está ligada. Confirma o login, o servidor do MT5 e a password principal.
         </p>
       )}
 
-      <label className="block">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">Login</span>
+          <input
+            inputMode="numeric"
+            value={login}
+            onChange={(event) => setLogin(event.target.value.replace(/\D/g, ""))}
+            placeholder="26455358"
+            className={INPUT}
+          />
+        </label>
+        <label className="block">
+          <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">Servidor</span>
+          <input
+            value={server}
+            onChange={(event) => setServer(event.target.value)}
+            placeholder="VantageMarkets-Demo"
+            className={INPUT}
+          />
+        </label>
+      </div>
+
+      <label className="mt-2 block">
         <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
           Password do MT5
         </span>
@@ -39,7 +65,7 @@ export default function MtCredentialsForm({ error, onSave, saving }) {
       <button
         type="button"
         onClick={submit}
-        disabled={saving || !password.trim()}
+        disabled={saving || !ready}
         className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 py-2 font-display text-[11.5px] font-semibold text-primary disabled:opacity-50"
       >
         {saving ? (
@@ -47,7 +73,7 @@ export default function MtCredentialsForm({ error, onSave, saving }) {
         ) : (
           <KeyRound className="h-3.5 w-3.5" strokeWidth={2.2} />
         )}
-        {saving ? "A ligar conta" : "Guardar password e ligar"}
+        {saving ? "A ligar conta" : "Guardar e ligar"}
       </button>
 
       <p className="mt-2 font-mono text-[8.5px] leading-relaxed text-muted-foreground">
