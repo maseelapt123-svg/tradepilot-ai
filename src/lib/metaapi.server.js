@@ -261,6 +261,58 @@ function stepDown(value, spec) {
   };
 }
 
+/** Dígitos de cotação do símbolo: o broker pode não devolver `digits`. */
+function priceDigits(spec) {
+  const digits = Number(spec?.digits);
+  if (Number.isFinite(digits) && digits >= 0) return digits;
+  const tick = Number(spec?.tickSize);
+  if (tick > 0) return Math.max(0, Math.round(-Math.log10(tick)));
+  return 5;
+}
+
+/**
+ * «Invalid stops»: o MetaTrader recusa a ordem quando o stop ou o alvo ficam mais
+ * perto do preço do que o stopsLevel do símbolo, quando vão do lado errado do preço
+ * ou quando trazem mais decimais do que o par. Antes de enviar, cada nível é afastado
+ * o mínimo necessário e arredondado aos dígitos do broker.
+ * Devolve { sl, tp, adjusted } ou { reason }.
+ */
+export function adaptStops(order, spec, price) {
+  const bid = Number(price?.bid);
+  const ask = Number(price?.ask);
+  if (!(bid > 0) || !(ask > 0)) return { reason: "o broker não devolveu preço atual" };
+
+  const long = order.side === "long";
+  const digits = priceDigits(spec);
+  const point = Number(spec?.tickSize) > 0 ? Number(spec.tickSize) : 10 ** -digits;
+  const level = Math.max(Number(spec?.stopsLevel) || 0, Number(spec?.freezeLevel) || 0);
+  // Sem stopsLevel no símbolo fica um pip de folga: stops colados ao preço são recusados.
+  const minDistance = (level > 0 ? level * 1.2 : 10) * point;
+  const round = (value) => Number(value.toFixed(digits));
+
+  let sl = Number(order.sl) || 0;
+  let tp = Number(order.tp) || 0;
+  let adjusted = false;
+
+  if (sl > 0) {
+    // Se o preço do broker já passou o stop do sinal, a ideia está invalidada.
+    if (long ? sl >= bid : sl <= ask) return { reason: "o preço do broker já passou do stop do sinal" };
+    const limit = long ? bid - minDistance : ask + minDistance;
+    const next = round(long ? Math.min(sl, limit) : Math.max(sl, limit));
+    if (next !== round(sl)) adjusted = true;
+    sl = next;
+  }
+
+  if (tp > 0) {
+    const limit = long ? ask + minDistance : bid - minDistance;
+    const next = round(long ? Math.max(tp, limit) : Math.min(tp, limit));
+    if (next !== round(tp)) adjusted = true;
+    tp = next;
+  }
+
+  return { sl: sl > 0 ? sl : null, tp: tp > 0 ? tp : null, adjusted };
+}
+
 /**
  * Lote a partir do risco: valor de um tick × ticks até ao stop. Quando o broker
  * não devolve tick value, cai para o tamanho do contrato.
@@ -365,8 +417,21 @@ export async function dispatchCloudOrders(sdk, account) {
 
       const spec = await readSymbolSpecification(region, accountId, brokerSymbol);
       const price = await readSymbolPrice(region, accountId, brokerSymbol);
+      // O stop e o alvo vêm do sinal; o broker só aceita os que respeitam o stopsLevel
+      // e os dígitos do par, por isso são encaixados no preço real antes de enviar.
+      const stops = adaptStops(order, spec, price);
+      if (stops.reason) {
+        await sdk.entities.MtOrder.update(order.id, {
+          status: "rejected",
+          message: `não enviada: ${stops.reason}`.slice(0, 160),
+        });
+        failed += 1;
+        continue;
+      }
+
       const indexLike = getMarket(order.symbol)?.market === "indices";
-      const sized = volumeFor({ ...account, equity }, order, spec, price, indexLike);
+      // O lote sai do stop já adaptado, senão o risco real ficava diferente do calculado.
+      const sized = volumeFor({ ...account, equity }, { ...order, sl: stops.sl }, spec, price, indexLike);
       const volume = sized.volume;
       if (!volume) {
         await sdk.entities.MtOrder.update(order.id, {
@@ -381,8 +446,8 @@ export async function dispatchCloudOrders(sdk, account) {
         actionType: order.side === "long" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
         symbol: brokerSymbol,
         volume,
-        stopLoss: Number(order.sl) || undefined,
-        takeProfit: Number(order.tp) || undefined,
+        stopLoss: stops.sl ?? undefined,
+        takeProfit: stops.tp ?? undefined,
         comment: String(order.strategy ?? "Meridian").slice(0, 26),
         magic: Number(account.magic) || 730045,
         slippage: Number(account.deviation_points) || 20,
@@ -413,10 +478,14 @@ export async function dispatchCloudOrders(sdk, account) {
         filled_price: Number.isFinite(entry) && entry > 0 ? Number(entry.toFixed(6)) : null,
         sent_at: new Date().toISOString(),
         attempts: Number(order.attempts ?? 0) + 1,
-        message:
-          brokerSymbol === order.symbol
-            ? "executada na nuvem"
-            : `executada na nuvem como ${brokerSymbol}`,
+        ...(stops.sl ? { sl: stops.sl } : {}),
+        ...(stops.tp ? { tp: stops.tp } : {}),
+        message: [
+          brokerSymbol === order.symbol ? "executada na nuvem" : `executada na nuvem como ${brokerSymbol}`,
+          stops.adjusted ? "stops ajustados ao broker" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
       });
       openSymbols.add(brokerSymbol);
       sent += 1;

@@ -153,15 +153,31 @@ void ExecuteOrder(string &fields[])
 
    bool isLong = (side == "long");
    double entry = isLong ? ask : bid;
-   if (sl <= 0.0 || (isLong && sl >= entry) || (!isLong && sl <= entry))
+   if (sl <= 0.0 || (isLong && sl >= bid) || (!isLong && sl <= ask))
    {
       Report(id, "rejected", 0, 0, 0, 0, 0, spreadPoints, "stop inválido para o preço atual");
       return;
    }
 
+   // O MetaTrader recusa stops mais perto do preço do que o stopsLevel do símbolo
+   // (erro 10016 "Invalid stops"): antes de abrir, os níveis são afastados o mínimo
+   // necessário e arredondados aos dígitos do par.
+   int stopsLevel  = (int)SymbolInfoInteger(symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   int freezeLevel = (int)SymbolInfoInteger(symbol, SYMBOL_TRADE_FREEZE_LEVEL);
+   int minPoints = MathMax(stopsLevel, freezeLevel);
+   double minDistance = (minPoints > 0 ? minPoints * 1.2 : 10.0) * point;
+   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+
+   if (isLong && sl > bid - minDistance) sl = bid - minDistance;
+   if (!isLong && sl < ask + minDistance) sl = ask + minDistance;
+   sl = NormalizeDouble(sl, digits);
+
    double stopDistance = MathAbs(entry - sl);
    double takePrice = tp;
    if (adjust || tp <= 0.0) takePrice = isLong ? entry + stopDistance * rr : entry - stopDistance * rr;
+   if (isLong && takePrice < ask + minDistance) takePrice = ask + minDistance;
+   if (!isLong && takePrice > bid - minDistance) takePrice = bid - minDistance;
+   takePrice = NormalizeDouble(takePrice, digits);
 
    double tickSize = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);
    double tickValue = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
