@@ -289,8 +289,9 @@ export async function syncCloudAccount(sdk, account) {
     metaapi_region: region,
     metaapi_status: cloud?.connectionStatus ?? "DESCONHECIDO",
     metaapi_last_sync: nowIso,
-    metaapi_error: "",
   };
+  // O erro só desaparece quando a conta liga; assim o motivo fica visível na app.
+  if (cloud?.connectionStatus === "CONNECTED") patch.metaapi_error = "";
 
   if (cloud?.connectionStatus === "CONNECTED") {
     const [info, positions] = await Promise.all([

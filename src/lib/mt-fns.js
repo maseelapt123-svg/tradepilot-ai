@@ -196,11 +196,21 @@ export const saveMetaApiCredentials = createServerFn({ method: "POST" })
     const login = data.login ?? (account.account_login ? String(account.account_login) : undefined);
     const server = data.server ?? (account.broker_server || undefined);
 
-    await updateCloudAccountCredentials(account.metaapi_account_id, {
-      login,
-      password: data.password,
-      server,
-    });
+    try {
+      await updateCloudAccountCredentials(account.metaapi_account_id, {
+        login,
+        password: data.password,
+        server,
+      });
+    } catch (error) {
+      const raw = String(error?.message ?? "");
+      const noAccess = /do not have access|resources/i.test(raw);
+      return sdk.entities.MtAccount.update(account.id, {
+        metaapi_error: noAccess
+          ? "A MetaAPI recusou a conta: o plano desta conta não tem acesso a servidores de broker. Confirma o plano em app.metaapi.cloud ou usa a ponte EA."
+          : raw.slice(0, 200) || "A MetaAPI recusou as credenciais.",
+      });
+    }
 
     // A MetaAPI só volta a autenticar no broker depois de retirar e publicar a conta.
     const cloud = await reconnectCloudAccount(account.metaapi_account_id);

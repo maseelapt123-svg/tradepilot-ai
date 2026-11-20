@@ -19,7 +19,12 @@ export default function MtCredentialsForm({ account, error, onSave, saving }) {
   return (
     <div className="mt-2 rounded-xl border border-border/70 bg-secondary/30 px-3 py-2.5">
       {error ? (
-        <p className="mb-2 font-mono text-[9px] leading-relaxed text-down">{error}</p>
+        <div className="mb-2">
+          <p className="font-mono text-[9px] leading-relaxed text-down">{error}</p>
+          <p className="mt-1 font-mono text-[8.5px] leading-relaxed text-muted-foreground">
+            Alternativa sem MetaAPI: carrega em Desligar e usa a ponte EA dentro do MT5.
+          </p>
+        </div>
       ) : (
         <p className="mb-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
           A conta ainda não está ligada. Confirma o login, o servidor do MT5 e a password principal.
