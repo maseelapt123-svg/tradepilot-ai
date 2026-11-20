@@ -7,7 +7,6 @@ import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.ser
 // (break even). Cada robô pode desligar uma, outra ou as duas.
 const TP1_R = 1;
 const TP1_PART = 0.5;
-const BE_R = 1;
 
 // Ciclo de um robô: fecha o que bateu no stop/alvo, escolhe os melhores sinais e abre
 // entradas. Corre a pedido (botão) ou pelo workflow agendado, sempre com o registo em
@@ -82,8 +81,10 @@ export async function runRobotCycle(sdk, key) {
       }
     }
 
-    // Break even: a partir de 1R o stop passa para a entrada.
-    if (robot.breakeven && !position.breakeven_done && rNow >= BE_R) {
+    // Break even só depois do TP1: o stop só vai para a entrada quando a metade já
+    // fechou (ou, sem TP1 ativo, quando o nível do TP1 foi atingido).
+    const tp1Hit = Boolean(position.tp1_done) || (!robot.partial_tp && rNow >= TP1_R);
+    if (robot.breakeven && !position.breakeven_done && tp1Hit) {
       position.stop_loss = Number(entry.toFixed(6));
       position.breakeven_done = true;
       await sdk.entities.Position.update(position.id, {

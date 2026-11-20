@@ -26,7 +26,6 @@ const DEFAULT_RR = 2;
 // para a entrada (break even).
 const TP1_R = 1;
 const TP1_PART = 0.5;
-const BE_R = 1;
 const MANAGE_VARIANTS = ["none", "tp1", "be", "both"];
 const BOOK_TTL = 4 * 60 * 1000;
 const BOOK_CACHE_MAX = 21;
@@ -138,8 +137,10 @@ function exitFor(candles, i, last, long, entry, risk, target, hold, manage) {
       }
     }
 
+    // Break even só depois do TP1: sem fechar metade, o stop só passa para a
+    // entrada quando o nível do TP1 é atingido.
     if (manage.be && !beMoved && !tp1) {
-      const level = long ? entry + risk * BE_R : entry - risk * BE_R;
+      const level = long ? entry + risk * TP1_R : entry - risk * TP1_R;
       if (long ? bar.h >= level : bar.l <= level) {
         stop = entry;
         beMoved = true;

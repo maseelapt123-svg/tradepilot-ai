@@ -8,7 +8,7 @@ import { fmtSigned } from "@/lib/format";
 const LABELS = {
   none: "Sem gestão",
   tp1: "TP1 (metade)",
-  be: "Break even",
+  be: "Break even (após TP1)",
   both: "TP1 + break even",
 };
 
@@ -99,7 +99,7 @@ export default function SimManageCompare({ form }) {
       ) : (
         <p className="mt-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
           Corre a mesma simulação quatro vezes (sem gestão, só TP1, só break even e as duas) e mostra qual dá mais
-          resultado. TP1 fecha metade da posição a 1R; o break even passa o stop para a entrada a 1R.
+          resultado. TP1 fecha metade da posição a 1R; o break even passa o stop para a entrada só depois de o TP1 ser atingido.
         </p>
       )}
     </section>

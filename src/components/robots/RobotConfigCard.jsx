@@ -10,7 +10,7 @@ const TOGGLES = [
   { key: "enabled", label: "Ativo" },
   { key: "use_ai_filter", label: "Filtro IA" },
   { key: "partial_tp", label: "Take profit 1" },
-  { key: "breakeven", label: "Break even" },
+  { key: "breakeven", label: "Break even (após TP1)" },
   { key: "remove_negatives", label: "Retirar negativos" },
 ];
 
