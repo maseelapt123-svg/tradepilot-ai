@@ -6,6 +6,18 @@
       "type": "boolean",
       "default": false
     },
+    "connection": {
+      "type": "string",
+      "enum": [
+        "ea",
+        "metaapi"
+      ],
+      "enumColors": [
+        "gray",
+        "blue"
+      ],
+      "default": "ea"
+    },
     "mode": {
       "type": "string",
       "enum": [
@@ -24,6 +36,34 @@
     },
     "bridge_token": {
       "type": "string"
+    },
+    "metaapi_account_id": {
+      "type": "string"
+    },
+    "metaapi_region": {
+      "type": "string"
+    },
+    "metaapi_status": {
+      "type": "string"
+    },
+    "metaapi_platform": {
+      "type": "string",
+      "enum": [
+        "mt4",
+        "mt5"
+      ],
+      "enumColors": [
+        "purple",
+        "blue"
+      ],
+      "default": "mt5"
+    },
+    "metaapi_error": {
+      "type": "string"
+    },
+    "metaapi_last_sync": {
+      "type": "string",
+      "format": "date-time"
     },
     "account_login": {
       "type": "number"

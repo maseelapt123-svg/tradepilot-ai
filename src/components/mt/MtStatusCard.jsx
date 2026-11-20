@@ -15,7 +15,9 @@ export default function MtStatusCard({ account, stats, live, onSave, saving }) {
         <div className="min-w-0">
           <h2 className="font-display text-[12.5px] font-medium tracking-tight text-foreground">Ponte MetaTrader 5</h2>
           <p className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-            {connected ? `conta ${account.account_login} · ${account.broker_server ?? "—"}` : "conta ainda não ligada"}
+            {connected
+              ? `conta ${account.account_login} · ${account.broker_server ?? "—"}${account.connection === "metaapi" ? " · nuvem" : ""}`
+              : "conta ainda não ligada"}
           </p>
         </div>
         <span className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.08em] ${badge}`}>

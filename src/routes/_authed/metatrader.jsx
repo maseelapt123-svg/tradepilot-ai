@@ -5,7 +5,17 @@ import MtStatusCard from "@/components/mt/MtStatusCard";
 import MtRiskCard from "@/components/mt/MtRiskCard";
 import MtOrdersList from "@/components/mt/MtOrdersList";
 import MtSetupCard from "@/components/mt/MtSetupCard";
-import { cancelMtOrder, getMtState, resetBridgeTokenFn, retryMtOrder, saveMtSettings } from "@/lib/mt-fns";
+import MtCloudCard from "@/components/mt/MtCloudCard";
+import {
+  cancelMtOrder,
+  connectMetaApiAccount,
+  disconnectMetaApiAccount,
+  getMtState,
+  resetBridgeTokenFn,
+  retryMtOrder,
+  saveMtSettings,
+  syncMetaApiNow,
+} from "@/lib/mt-fns";
 
 export const Route = createFileRoute("/_authed/metatrader")({
   head: () => ({ meta: [{ title: "MetaTrader · Meridian" }] }),
@@ -44,6 +54,31 @@ function MetaTraderScreen() {
       toast.success("Token novo gerado");
     },
   });
+  const connectCloud = useMutation({
+    mutationFn: (data) => connectMetaApiAccount({ data }),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Conta enviada para a MetaAPI — a ligação leva alguns minutos");
+    },
+    onError: (error) => toast.error(error?.message ?? "Não foi possível ligar a conta"),
+  });
+  const disconnectCloud = useMutation({
+    mutationFn: () => disconnectMetaApiAccount(),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Conta MetaAPI removida");
+    },
+    onError: () => toast.error("Não foi possível desligar a conta"),
+  });
+  const syncCloud = useMutation({
+    mutationFn: () => syncMetaApiNow(),
+    onSuccess: (data) => {
+      invalidate();
+      if (data?.result?.error) toast.error(data.result.error);
+      else toast.success("Conta sincronizada");
+    },
+    onError: (error) => toast.error(error?.message ?? "Não foi possível sincronizar"),
+  });
 
   const state = query.data;
   const account = state?.account;
@@ -76,6 +111,16 @@ function MetaTraderScreen() {
             onSave={save.mutate}
             saving={save.isPending}
           />
+          <MtCloudCard
+            account={account}
+            cloudReady={Boolean(state.cloudReady)}
+            onConnect={connectCloud.mutate}
+            connecting={connectCloud.isPending}
+            onDisconnect={() => disconnectCloud.mutate()}
+            disconnecting={disconnectCloud.isPending}
+            onSync={() => syncCloud.mutate()}
+            syncing={syncCloud.isPending}
+          />
           <MtRiskCard key={account.id} account={account} onSave={save.mutate} saving={save.isPending} />
           <MtOrdersList
             orders={orders}
@@ -83,12 +128,14 @@ function MetaTraderScreen() {
             onRetry={retry.mutate}
             busy={cancel.isPending || retry.isPending}
           />
-          <MtSetupCard
-            token={account.bridge_token ?? ""}
-            origin={origin}
-            onReset={() => reset.mutate()}
-            resetting={reset.isPending}
-          />
+          {account.connection === "metaapi" ? null : (
+            <MtSetupCard
+              token={account.bridge_token ?? ""}
+              origin={origin}
+              onReset={() => reset.mutate()}
+              resetting={reset.isPending}
+            />
+          )}
           <p className="px-1 font-mono text-[9px] leading-relaxed text-muted-foreground">
             Os robôs continuam a correr na conta simulada e cada entrada aceite é espelhada no MT5 com os teus lotes e
             regras de risco.

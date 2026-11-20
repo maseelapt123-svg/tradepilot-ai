@@ -1,0 +1,312 @@
+import { secrets } from "base44:runtime";
+import { loadMtAccount } from "@/lib/mt-bridge.server";
+
+/**
+ * Ponte MetaTrader através da MetaAPI (metaapi.cloud).
+ * A conta corre na nuvem da MetaAPI, por isso não é preciso EA nem terminal ligado.
+ * A chave METAAPI_TOKEN vive nos Secrets da app e nunca sai do servidor.
+ */
+
+const PROVISIONING = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai";
+const MAX_ORDERS_PER_RUN = 4;
+
+export function metaApiReady() {
+  return Boolean(secrets.get("METAAPI_TOKEN"));
+}
+
+function apiToken() {
+  const value = secrets.get("METAAPI_TOKEN");
+  if (!value) {
+    throw Object.assign(new Error("Falta a chave METAAPI_TOKEN nos Secrets da app"), { status: 400 });
+  }
+  return value;
+}
+
+function clientUrl(region, accountId, path) {
+  return `https://mt-client-api-v1.${region || "new-york"}.agiliumtrade.ai/users/current/accounts/${accountId}/${path}`;
+}
+
+async function call(url, { method = "GET", body } = {}) {
+  const headers = { "auth-token": apiToken(), accept: "application/json" };
+  if (body) {
+    headers["content-type"] = "application/json";
+    headers["transaction-id"] = (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}`).replace(/-/g, "");
+  }
+
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+
+  if (response.status === 202) {
+    throw Object.assign(
+      new Error(data?.message ?? "A MetaAPI está a preparar a conta, tenta outra vez em 60 segundos"),
+      { status: 409 },
+    );
+  }
+  if (!response.ok) {
+    throw Object.assign(new Error(data?.message ?? `A MetaAPI respondeu ${response.status}`), {
+      status: response.status,
+    });
+  }
+  return data;
+}
+
+export function createCloudAccount({ platform, login, password, server, name, magic }) {
+  return call(`${PROVISIONING}/users/current/accounts`, {
+    method: "POST",
+    body: { login, password, server, name, platform, magic, keywords: [name] },
+  });
+}
+
+export function deployCloudAccount(accountId) {
+  return call(`${PROVISIONING}/users/current/accounts/${accountId}/deploy`, { method: "POST" });
+}
+
+export function readCloudAccount(accountId) {
+  return call(`${PROVISIONING}/users/current/accounts/${accountId}`);
+}
+
+export function removeCloudAccount(accountId) {
+  return call(`${PROVISIONING}/users/current/accounts/${accountId}`, { method: "DELETE" });
+}
+
+export function readAccountInfo(region, accountId) {
+  return call(clientUrl(region, accountId, "account-information"));
+}
+
+export function readPositions(region, accountId) {
+  return call(clientUrl(region, accountId, "positions"));
+}
+
+export function readSymbolSpecification(region, accountId, symbol) {
+  return call(clientUrl(region, accountId, `symbols/${encodeURIComponent(symbol)}/specification`));
+}
+
+export function readSymbolPrice(region, accountId, symbol) {
+  return call(clientUrl(region, accountId, `symbols/${encodeURIComponent(symbol)}/current-price`));
+}
+
+export function sendTrade(region, accountId, trade) {
+  return call(clientUrl(region, accountId, "trade"), { method: "POST", body: trade });
+}
+
+function decimalsOf(step) {
+  const text = String(step);
+  return text.includes(".") ? text.split(".")[1].length : 0;
+}
+
+function roundVolume(value, spec) {
+  const step = Number(spec?.volumeStep) || 0.01;
+  const min = Number(spec?.minVolume) || step;
+  const max = Number(spec?.maxVolume) || 100;
+  const stepped = Math.floor(Number(value) / step + 1e-9) * step;
+  const bounded = Math.min(Math.max(stepped, min), max);
+  return Number(bounded.toFixed(Math.max(2, decimalsOf(step))));
+}
+
+/**
+ * Lote a partir do risco: valor de um tick × ticks até ao stop. Quando o broker
+ * não devolve tick value, cai para o tamanho do contrato.
+ */
+function volumeFor(account, order, spec, price) {
+  if (account.lot_mode === "fixed") return roundVolume(Number(account.fixed_lot) || 0.01, spec);
+
+  const equity = Number(account.equity ?? account.balance) || 0;
+  const riskAmount = (equity * Number(account.risk_per_trade ?? 1)) / 100;
+  const entry = Number(order.side === "long" ? price?.ask : price?.bid);
+  const distance = Math.abs(entry - Number(order.sl));
+  if (!(riskAmount > 0) || !(distance > 0)) return null;
+
+  const tickSize = Number(spec?.tickSize) || 0;
+  const tickValue = Number(price?.lossTickValue ?? price?.profitTickValue) || 0;
+  let volume = null;
+  if (tickSize > 0 && tickValue > 0) volume = riskAmount / ((distance / tickSize) * tickValue);
+  else if (Number(spec?.contractSize) > 0) volume = riskAmount / (distance * Number(spec.contractSize));
+  if (!volume || !Number.isFinite(volume)) return null;
+
+  return roundVolume(Math.min(volume, Number(account.max_lot) || volume), spec);
+}
+
+/** Envia para a nuvem as ordens em fila que os robôs criaram. */
+export async function dispatchCloudOrders(sdk, account) {
+  if (!account || account.connection !== "metaapi" || !account.metaapi_account_id) return { sent: 0, failed: 0 };
+  if (!account.enabled || !account.auto_send) return { sent: 0, failed: 0 };
+  if (account.metaapi_status && account.metaapi_status !== "CONNECTED") return { sent: 0, failed: 0 };
+
+  const region = account.metaapi_region || "new-york";
+  const accountId = account.metaapi_account_id;
+
+  const [info, positions] = await Promise.all([
+    readAccountInfo(region, accountId),
+    readPositions(region, accountId),
+  ]);
+  const equity = Number(info?.equity ?? account.equity) || 0;
+  const openSymbols = new Set((positions ?? []).map((position) => position.symbol));
+
+  const pending = await sdk.entities.MtOrder.filter({
+    status: "pending",
+    created_by_id: account.created_by_id,
+  });
+  const now = Date.now();
+  const queue = pending
+    .filter((order) => !order.expires_at || new Date(order.expires_at).getTime() > now)
+    .slice(0, MAX_ORDERS_PER_RUN);
+
+  let sent = 0;
+  let failed = 0;
+
+  for (const order of queue) {
+    try {
+      if (openSymbols.has(order.symbol)) {
+        await sdk.entities.MtOrder.update(order.id, {
+          status: "rejected",
+          message: `${order.symbol} já está aberto na conta`,
+        });
+        failed += 1;
+        continue;
+      }
+
+      const spec = await readSymbolSpecification(region, accountId, order.symbol);
+      const price = await readSymbolPrice(region, accountId, order.symbol);
+      const volume = volumeFor({ ...account, equity }, order, spec, price);
+      if (!volume) {
+        await sdk.entities.MtOrder.update(order.id, {
+          status: "rejected",
+          message: "lote inválido para o risco definido",
+        });
+        failed += 1;
+        continue;
+      }
+
+      const result = await sendTrade(region, accountId, {
+        actionType: order.side === "long" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
+        symbol: order.symbol,
+        volume,
+        stopLoss: Number(order.sl) || undefined,
+        takeProfit: Number(order.tp) || undefined,
+        comment: String(order.strategy ?? "Meridian").slice(0, 26),
+        clientId: order.id,
+        magic: Number(account.magic) || 730045,
+        slippage: Number(account.deviation_points) || 20,
+      });
+
+      if (!String(result?.stringCode ?? "").includes("DONE")) {
+        await sdk.entities.MtOrder.update(order.id, {
+          status: "rejected",
+          message: String(result?.message ?? result?.stringCode ?? "ordem recusada").slice(0, 160),
+        });
+        failed += 1;
+        continue;
+      }
+
+      const entry = Number(order.side === "long" ? price?.ask : price?.bid);
+      await sdk.entities.MtOrder.update(order.id, {
+        status: "filled",
+        ticket: Number(result?.orderId) || null,
+        volume,
+        filled_price: Number.isFinite(entry) && entry > 0 ? Number(entry.toFixed(6)) : null,
+        sent_at: new Date().toISOString(),
+        attempts: Number(order.attempts ?? 0) + 1,
+        message: "executada na nuvem",
+      });
+      openSymbols.add(order.symbol);
+      sent += 1;
+    } catch (error) {
+      failed += 1;
+      await sdk.entities.MtOrder.update(order.id, {
+        status: "rejected",
+        message: String(error?.message ?? "falha na MetaAPI").slice(0, 160),
+      });
+    }
+  }
+
+  return { sent, failed };
+}
+
+/** Traz saldo, equity e estado das posições da conta na nuvem. */
+export async function syncCloudAccount(sdk, account) {
+  if (!account || account.connection !== "metaapi" || !account.metaapi_account_id) return account;
+
+  const accountId = account.metaapi_account_id;
+  const cloud = await readCloudAccount(accountId);
+  const region = cloud?.region || account.metaapi_region || "new-york";
+  const nowIso = new Date().toISOString();
+
+  const patch = {
+    metaapi_region: region,
+    metaapi_status: cloud?.connectionStatus ?? "DESCONHECIDO",
+    metaapi_last_sync: nowIso,
+    metaapi_error: "",
+  };
+
+  if (cloud?.connectionStatus === "CONNECTED") {
+    const [info, positions] = await Promise.all([
+      readAccountInfo(region, accountId),
+      readPositions(region, accountId),
+    ]);
+
+    patch.balance = Number(info?.balance) || 0;
+    patch.equity = Number(info?.equity) || 0;
+    if (info?.currency) patch.currency = String(info.currency).slice(0, 8);
+    if (Number.isFinite(Number(info?.login))) patch.account_login = Number(info.login);
+    if (info?.server) patch.broker_server = String(info.server).slice(0, 60);
+    patch.last_seen_at = nowIso;
+
+    const open = positions ?? [];
+    const filled = await sdk.entities.MtOrder.filter({
+      status: "filled",
+      created_by_id: account.created_by_id,
+    });
+
+    for (const order of filled) {
+      const match =
+        open.find((position) => position.clientId === order.id) ??
+        open.find((position) => String(position.id) === String(order.ticket));
+
+      if (match) {
+        if (String(match.id) !== String(order.ticket)) {
+          await sdk.entities.MtOrder.update(order.id, {
+            ticket: Number(match.id) || null,
+            volume: Number(match.volume) || order.volume,
+          });
+        }
+        continue;
+      }
+
+      await sdk.entities.MtOrder.update(order.id, {
+        status: "closed",
+        closed_at: nowIso,
+        message: "fechada no MT5",
+      });
+    }
+  }
+
+  return sdk.entities.MtAccount.update(account.id, patch);
+}
+
+/** Sincroniza a conta e envia a fila — usado pelo ciclo dos robôs e pelo botão. */
+export async function runCloudBridge(sdk) {
+  const account = await loadMtAccount(sdk).catch(() => null);
+  if (!account || account.connection !== "metaapi" || !account.metaapi_account_id) {
+    return { skipped: "sem conta MetaAPI ligada" };
+  }
+
+  try {
+    const synced = await syncCloudAccount(sdk, account);
+    const result = await dispatchCloudOrders(sdk, synced);
+    return { ...result, status: synced.metaapi_status };
+  } catch (error) {
+    const message = String(error?.message ?? "falha na ponte MetaAPI").slice(0, 200);
+    await sdk.entities.MtAccount.update(account.id, { metaapi_error: message }).catch(() => null);
+    return { error: message };
+  }
+}
