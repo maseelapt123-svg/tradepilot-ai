@@ -22,10 +22,10 @@ const MAX_CURVE_POINTS = 90;
 const DEFAULT_STOP_ATR = 1.5;
 const DEFAULT_RR = 2;
 
-// Gestão de saídas testada no comparador: a 1R fecha metade (TP1) e/ou o stop passa
+// Gestão de saídas testada no comparador: a 1R fecha 15% (TP1) e/ou o stop passa
 // para a entrada (break even).
 const TP1_R = 1;
-const TP1_PART = 0.5;
+const TP1_PART = 0.15;
 const MANAGE_VARIANTS = ["none", "tp1", "be", "both"];
 const NO_MANAGE = { tp1: false, be: false };
 const MANAGE_FLAGS = {
@@ -119,7 +119,7 @@ function trendAllows(ctx, index, direction) {
 }
 
 // Percorre as velas até ao stop, ao alvo ou ao limite de tempo e devolve a saída.
-// manage liga o TP1 (fecha metade a 1R) e o break even (stop na entrada a 1R).
+// manage liga o TP1 (fecha 15% a 1R) e o break even (stop na entrada a 1R).
 function exitFor(candles, i, last, long, entry, risk, target, hold, manage) {
   let stop = long ? entry - risk : entry + risk;
   let tp1 = 0;
@@ -144,7 +144,7 @@ function exitFor(candles, i, last, long, entry, risk, target, hold, manage) {
       }
     }
 
-    // Break even só depois do TP1: sem fechar metade, o stop só passa para a
+    // Break even só depois do TP1: sem fechar os 15%, o stop só passa para a
     // entrada quando o nível do TP1 é atingido.
     if (manage.be && !beMoved && !tp1) {
       const level = long ? entry + risk * TP1_R : entry - risk * TP1_R;

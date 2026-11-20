@@ -3,10 +3,10 @@ import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.serv
 import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.server";
 
-// Gestão de saídas: a 1R fecha metade da posição (TP1) e o stop passa para a entrada
-// (break even). Cada robô pode desligar uma, outra ou as duas.
+// Gestão de saídas: a 1R fecha 15% da posição (TP1) e o resto continua a correr; o stop
+// passa para a entrada (break even) só depois. Cada robô pode desligar uma, outra ou as duas.
 const TP1_R = 1;
-const TP1_PART = 0.5;
+const TP1_PART = 0.15;
 
 // Ciclo de um robô: fecha o que bateu no stop/alvo, escolhe os melhores sinais e abre
 // entradas. Corre a pedido (botão) ou pelo workflow agendado, sempre com o registo em
@@ -49,7 +49,7 @@ export async function runRobotCycle(sdk, key) {
     const risk = rawRisk > 0 ? rawRisk : position.breakeven_done ? 0 : entry * 0.01;
     const rNow = risk > 0 ? (long ? price - entry : entry - price) / risk : 0;
 
-    // TP1: fecha metade a 1R e deixa o resto correr até ao alvo.
+    // TP1: fecha 15% a 1R e deixa o resto correr até ao alvo.
     if (robot.partial_tp && !position.tp1_done && rNow >= TP1_R) {
       const size = Number(position.size) || 0;
       const part = Number((size * TP1_PART).toFixed(4));
@@ -73,7 +73,7 @@ export async function runRobotCycle(sdk, key) {
           pnl_pct: Number(((diff / entry) * 100).toFixed(2)),
           opened_at: position.opened_at,
           closed_at: new Date().toISOString(),
-          closed_reason: "TP1 (metade)",
+          closed_reason: "TP1 (15%)",
         });
         position.size = Number((size - part).toFixed(4));
         await sdk.entities.Position.update(position.id, { size: position.size, tp1_done: true });
@@ -81,8 +81,8 @@ export async function runRobotCycle(sdk, key) {
       }
     }
 
-    // Break even só depois do TP1: o stop só vai para a entrada quando a metade já
-    // fechou (ou, sem TP1 ativo, quando o nível do TP1 foi atingido).
+    // Break even só depois do TP1: o stop só vai para a entrada quando os 15% já
+    // fecharam (ou, sem TP1 ativo, quando o nível do TP1 foi atingido).
     const tp1Hit = Boolean(position.tp1_done) || (!robot.partial_tp && rNow >= TP1_R);
     if (robot.breakeven && !position.breakeven_done && tp1Hit) {
       position.stop_loss = Number(entry.toFixed(6));
