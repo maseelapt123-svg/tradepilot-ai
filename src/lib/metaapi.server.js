@@ -188,6 +188,7 @@ export async function dispatchCloudOrders(sdk, account) {
 
   const region = account.metaapi_region || "new-york";
   const accountId = account.metaapi_account_id;
+  const mt4 = account.metaapi_platform === "mt4";
 
   const [info, positions] = await Promise.all([
     readAccountInfo(region, accountId),
@@ -231,17 +232,20 @@ export async function dispatchCloudOrders(sdk, account) {
         continue;
       }
 
-      const result = await sendTrade(region, accountId, {
+      const trade = {
         actionType: order.side === "long" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
         symbol: order.symbol,
         volume,
         stopLoss: Number(order.sl) || undefined,
         takeProfit: Number(order.tp) || undefined,
         comment: String(order.strategy ?? "Meridian").slice(0, 26),
-        clientId: order.id,
         magic: Number(account.magic) || 730045,
         slippage: Number(account.deviation_points) || 20,
-      });
+      };
+      // A MT4 recusa o clientId; a posição é depois casada pelo ticket devolvido.
+      if (!mt4) trade.clientId = order.id;
+
+      const result = await sendTrade(region, accountId, trade);
 
       if (!String(result?.stringCode ?? "").includes("DONE")) {
         await sdk.entities.MtOrder.update(order.id, {
