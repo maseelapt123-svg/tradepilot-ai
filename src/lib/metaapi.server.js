@@ -242,37 +242,66 @@ function decimalsOf(step) {
   return text.includes(".") ? text.split(".")[1].length : 0;
 }
 
-function roundVolume(value, spec) {
+// Teto absoluto de risco por entrada, sobre o capital da conta.
+const MAX_RISK_PCT = 2;
+
+/** Arredonda sempre para baixo, ao passo do broker: nunca subir o lote. */
+function stepDown(value, spec) {
   const step = Number(spec?.volumeStep) || 0.01;
   const min = Number(spec?.minVolume) || step;
   const max = Number(spec?.maxVolume) || 100;
   const stepped = Math.floor(Number(value) / step + 1e-9) * step;
-  const bounded = Math.min(Math.max(stepped, min), max);
-  return Number(bounded.toFixed(Math.max(2, decimalsOf(step))));
+  return {
+    volume: Number(Math.min(stepped, max).toFixed(Math.max(2, decimalsOf(step)))),
+    min,
+  };
 }
 
 /**
  * Lote a partir do risco: valor de um tick × ticks até ao stop. Quando o broker
  * não devolve tick value, cai para o tamanho do contrato.
+ *
+ * O teto de 2% é absoluto e nunca é ultrapassado para caber no lote mínimo: se o
+ * mínimo do broker já arrisca mais do que isso (o JPN225ft tem mínimo de 1 lote),
+ * a ordem é recusada em vez de entrar com o lote mínimo.
+ * Devolve { volume } ou { reason }.
  */
 function volumeFor(account, order, spec, price) {
-  if (account.lot_mode === "fixed") return roundVolume(Number(account.fixed_lot) || 0.01, spec);
-
   const equity = Number(account.equity ?? account.balance) || 0;
-  // Teto de 2%: o lote nunca arrisca mais do que isso, mesmo com risco maior guardado.
-  const riskAmount = (equity * Math.min(Number(account.risk_per_trade ?? 1), 2)) / 100;
   const entry = Number(order.side === "long" ? price?.ask : price?.bid);
   const distance = Math.abs(entry - Number(order.sl));
-  if (!(riskAmount > 0) || !(distance > 0)) return null;
+  if (!(equity > 0) || !(distance > 0) || !Number.isFinite(entry)) {
+    return { reason: "sem preço ou stop para calcular o lote" };
+  }
 
   const tickSize = Number(spec?.tickSize) || 0;
   const tickValue = Number(price?.lossTickValue ?? price?.profitTickValue) || 0;
-  let volume = null;
-  if (tickSize > 0 && tickValue > 0) volume = riskAmount / ((distance / tickSize) * tickValue);
-  else if (Number(spec?.contractSize) > 0) volume = riskAmount / (distance * Number(spec.contractSize));
-  if (!volume || !Number.isFinite(volume)) return null;
+  const contractSize = Number(spec?.contractSize) || 0;
+  // Perda, em moeda da conta, de 1 lote até ao stop.
+  const perLot =
+    tickSize > 0 && tickValue > 0
+      ? (distance / tickSize) * tickValue
+      : contractSize > 0
+        ? distance * contractSize
+        : 0;
+  if (!(perLot > 0)) return { reason: "o broker não devolveu o valor do tick" };
 
-  return roundVolume(Math.min(volume, Number(account.max_lot) || volume), spec);
+  // Lote máximo que respeita o teto de 2% sobre o capital.
+  const capVolume = (equity * MAX_RISK_PCT) / 100 / perLot;
+  const riskPct = Math.min(Number(account.risk_per_trade ?? 1), MAX_RISK_PCT);
+  const wanted =
+    account.lot_mode === "fixed"
+      ? Math.min(Number(account.fixed_lot) || Number(spec?.minVolume) || 0.01, capVolume)
+      : (equity * riskPct) / 100 / perLot;
+
+  const { volume, min } = stepDown(Math.min(wanted, Number(account.max_lot) || wanted), spec);
+  if (!(volume >= min) || !(volume > 0)) {
+    const minRisk = ((Number(spec?.minVolume) || 0) * perLot / equity) * 100;
+    return {
+      reason: `lote mínimo do broker (${spec?.minVolume}) arriscaria ${minRisk.toFixed(1)}% (máx. ${MAX_RISK_PCT}%)`,
+    };
+  }
+  return { volume };
 }
 
 /** Envia para a nuvem as ordens em fila que os robôs criaram. */
@@ -328,11 +357,12 @@ export async function dispatchCloudOrders(sdk, account) {
 
       const spec = await readSymbolSpecification(region, accountId, brokerSymbol);
       const price = await readSymbolPrice(region, accountId, brokerSymbol);
-      const volume = volumeFor({ ...account, equity }, order, spec, price);
+      const sized = volumeFor({ ...account, equity }, order, spec, price);
+      const volume = sized.volume;
       if (!volume) {
         await sdk.entities.MtOrder.update(order.id, {
           status: "rejected",
-          message: "lote inválido para o risco definido",
+          message: `não enviada: ${sized.reason}`.slice(0, 160),
         });
         failed += 1;
         continue;
