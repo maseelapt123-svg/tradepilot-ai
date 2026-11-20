@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { MT_DEFAULT_SETTINGS, loadMtAccount, mtDayKey, newBridgeToken } from "@/lib/mt-bridge.server";
 import {
+  createCloudAccount,
+  deployCloudAccount,
   metaApiReady,
   readCloudAccount,
   reconnectCloudAccount,
@@ -153,6 +155,69 @@ export const linkMetaApiAccount = createServerFn({ method: "POST" })
       metaapi_error: "",
       account_login: Number(cloud?.login) || null,
       broker_server: cloud?.server ?? "",
+      last_seen_at: null,
+    });
+  });
+
+/**
+ * Cria a conta na MetaAPI a partir do login, servidor e password do MT5 e liga-a
+ * à app. A password segue direto para a nuvem e não fica guardada.
+ */
+export const createMetaApiAccountFn = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      login: z.string().regex(/^\d{3,12}$/),
+      server: z.string().min(3).max(60),
+      password: z.string().min(1).max(64),
+      platform: z.enum(["mt4", "mt5"]).optional(),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const sdk = context.getBase44();
+    const existing =
+      (await loadMtAccount(sdk)) ??
+      (await sdk.entities.MtAccount.create({
+        ...MT_DEFAULT_SETTINGS,
+        bridge_token: newBridgeToken(),
+        day_key: mtDayKey(),
+      }));
+
+    const platform = data.platform ?? existing.metaapi_platform ?? "mt5";
+
+    let cloud = null;
+    try {
+      cloud = await createCloudAccount({
+        platform,
+        login: data.login,
+        password: data.password,
+        server: data.server,
+        name: "TradePilot",
+        magic: Number(existing.magic) || 730045,
+      });
+    } catch (error) {
+      const raw = String(error?.message ?? "");
+      const noAccess = /do not have access|resources/i.test(raw);
+      return sdk.entities.MtAccount.update(existing.id, {
+        metaapi_error: noAccess
+          ? "A MetaAPI recusou a criação: o plano desta conta não tem acesso a servidores de broker. Ativa o plano em app.metaapi.cloud e tenta outra vez."
+          : raw.slice(0, 200) || "A MetaAPI recusou a criação da conta.",
+      });
+    }
+
+    const accountId = cloud?.id ?? cloud?._id;
+    await deployCloudAccount(accountId).catch(() => null);
+    const cloudState = await readCloudAccount(accountId).catch(() => null);
+
+    return sdk.entities.MtAccount.update(existing.id, {
+      connection: "metaapi",
+      metaapi_account_id: accountId,
+      metaapi_platform: platform,
+      metaapi_region: cloudState?.region ?? cloud?.region ?? "",
+      metaapi_status: cloudState?.connectionStatus ?? "CONNECTING",
+      metaapi_error: "",
+      account_login: Number(data.login),
+      broker_server: data.server,
       last_seen_at: null,
     });
   });

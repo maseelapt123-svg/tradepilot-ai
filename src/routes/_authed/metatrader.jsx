@@ -9,6 +9,7 @@ import MtSetupCard from "@/components/mt/MtSetupCard";
 import MtCloudCard from "@/components/mt/MtCloudCard";
 import {
   cancelMtOrder,
+  createMetaApiAccountFn,
   disconnectMetaApiAccount,
   linkMetaApiAccount,
   getMtState,
@@ -63,6 +64,15 @@ function MetaTraderScreen() {
       toast.success("Conta MetaAPI ligada");
     },
     onError: (error) => toast.error(error?.message ?? "Não foi possível ligar a conta"),
+  });
+  const createCloud = useMutation({
+    mutationFn: (data) => createMetaApiAccountFn({ data }),
+    onSuccess: (saved) => {
+      invalidate();
+      if (saved?.metaapi_account_id) toast.success("Conta criada na MetaAPI, a ligar ao broker");
+      else toast.error(saved?.metaapi_error ?? "A MetaAPI recusou a criação da conta");
+    },
+    onError: (error) => toast.error(error?.message ?? "Não foi possível criar a conta"),
   });
   const saveCredentials = useMutation({
     mutationFn: (data) => saveMetaApiCredentials({ data }),
@@ -151,6 +161,8 @@ function MetaTraderScreen() {
             disconnecting={disconnectCloud.isPending}
             onSaveCredentials={saveCredentials.mutate}
             savingCredentials={saveCredentials.isPending}
+            onCreate={createCloud.mutate}
+            creating={createCloud.isPending}
             onSync={() => syncCloud.mutate({})}
             syncing={syncCloud.isPending}
           />

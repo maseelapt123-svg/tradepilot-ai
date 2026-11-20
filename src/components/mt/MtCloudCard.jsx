@@ -20,6 +20,8 @@ export default function MtCloudCard({
   disconnecting,
   onSaveCredentials,
   savingCredentials,
+  onCreate,
+  creating,
   onSync,
   syncing,
 }) {
@@ -143,9 +145,24 @@ export default function MtCloudCard({
             {connecting ? "A ligar conta" : "Ligar conta"}
           </button>
 
+          <div className="mt-3 flex items-center gap-2">
+            <span className="h-px flex-1 bg-border/60" />
+            <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">ou</span>
+            <span className="h-px flex-1 bg-border/60" />
+          </div>
+
+          <MtCredentialsForm
+            account={account}
+            error={account?.metaapi_error}
+            onSave={onCreate}
+            saving={creating}
+            submitLabel="Criar conta na MetaAPI"
+            hint="Conta nova no MT5? Cria aqui a conta na MetaAPI com o login, o servidor e a password."
+          />
+
           <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
-            Cria a conta em app.metaapi.cloud com o login, a password e o servidor do MT5 e copia o ID da conta para
-            aqui. A MetaAPI trata da ligação ao broker; a app só recebe saldo e envia ordens.
+            Se já tens a conta em app.metaapi.cloud, copia o ID dela para cima. A MetaAPI trata da ligação ao broker; a
+            app só recebe saldo e envia ordens.
           </p>
         </>
       )}

@@ -4,7 +4,7 @@ import { KeyRound, Loader2 } from "lucide-react";
 const INPUT =
   "mt-1 h-10 w-full rounded-xl border border-border bg-secondary/40 px-3 font-mono text-[12px] text-foreground outline-none transition-colors focus:border-primary/50";
 
-export default function MtCredentialsForm({ account, error, onSave, saving }) {
+export default function MtCredentialsForm({ account, error, onSave, saving, submitLabel, hint }) {
   const [login, setLogin] = useState(account?.account_login ? String(account.account_login) : "");
   const [server, setServer] = useState(account?.broker_server ?? "");
   const [password, setPassword] = useState("");
@@ -27,7 +27,7 @@ export default function MtCredentialsForm({ account, error, onSave, saving }) {
         </div>
       ) : (
         <p className="mb-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
-          A conta ainda não está ligada. Confirma o login, o servidor do MT5 e a password principal.
+          {hint ?? "A conta ainda não está ligada. Confirma o login, o servidor do MT5 e a password principal."}
         </p>
       )}
 
@@ -78,7 +78,7 @@ export default function MtCredentialsForm({ account, error, onSave, saving }) {
         ) : (
           <KeyRound className="h-3.5 w-3.5" strokeWidth={2.2} />
         )}
-        {saving ? "A ligar conta" : "Guardar e ligar"}
+        {saving ? "A ligar conta" : (submitLabel ?? "Guardar e ligar")}
       </button>
 
       <p className="mt-2 font-mono text-[8.5px] leading-relaxed text-muted-foreground">
