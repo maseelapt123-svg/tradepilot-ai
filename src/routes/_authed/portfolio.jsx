@@ -6,7 +6,9 @@ import { RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import PositionRow from "@/components/portfolio/PositionRow";
 import RobotSummaryCard from "@/components/portfolio/RobotSummaryCard";
+import PerformanceSummary from "@/components/portfolio/PerformanceSummary";
 import { getPortfolio, closePositionFn, resetAccountFn } from "@/lib/server-fns";
+import { getPerformanceSummary } from "@/lib/performance-fns";
 import { fmtMoney, fmtSigned } from "@/lib/format";
 
 export const Route = createFileRoute("/_authed/portfolio")({
@@ -27,6 +29,7 @@ function PortfolioScreen() {
   const queryClient = useQueryClient();
 
   const query = useQuery({ queryKey: ["portfolio"], queryFn: () => getPortfolio() });
+  const performance = useQuery({ queryKey: ["performance"], queryFn: () => getPerformanceSummary() });
   const data = query.data;
   const stats = data?.stats;
 
@@ -34,6 +37,7 @@ function PortfolioScreen() {
     mutationFn: (position) => closePositionFn({ data: { id: position.id } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      queryClient.invalidateQueries({ queryKey: ["performance"] });
       toast.success("Posição fechada");
     },
     onError: () => toast.error("Não foi possível fechar"),
@@ -43,6 +47,7 @@ function PortfolioScreen() {
     mutationFn: () => resetAccountFn(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      queryClient.invalidateQueries({ queryKey: ["performance"] });
       setResetOpen(false);
       toast.success("Conta simulada reiniciada");
     },
@@ -105,6 +110,8 @@ function PortfolioScreen() {
           <Metric label="Drawdown" value={stats ? `${stats.maxDrawdown}%` : "—"} />
         </div>
       </section>
+
+      <PerformanceSummary summary={performance.data} />
 
       <section className="grid grid-cols-2 gap-2">
         <RobotSummaryCard robot={robot1} stats={stats?.robot1} />
