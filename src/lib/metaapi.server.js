@@ -1,5 +1,6 @@
 import { secrets } from "base44:runtime";
 import { loadMtAccount } from "@/lib/mt-bridge.server";
+import { getMarket } from "@/lib/markets";
 
 /**
  * Ponte MetaTrader através da MetaAPI (metaapi.cloud).
@@ -244,6 +245,9 @@ function decimalsOf(step) {
 
 // Teto absoluto de risco por entrada, sobre o capital da conta.
 const MAX_RISK_PCT = 2;
+// Índices: o lote mínimo do broker costuma ficar acima dos 2% em contas pequenas,
+// por isso aí o mínimo é aceite — mas nunca acima deste teto.
+const INDEX_MAX_RISK_PCT = 4;
 
 /** Arredonda sempre para baixo, ao passo do broker: nunca subir o lote. */
 function stepDown(value, spec) {
@@ -261,12 +265,12 @@ function stepDown(value, spec) {
  * Lote a partir do risco: valor de um tick × ticks até ao stop. Quando o broker
  * não devolve tick value, cai para o tamanho do contrato.
  *
- * O teto de 2% é absoluto e nunca é ultrapassado para caber no lote mínimo: se o
- * mínimo do broker já arrisca mais do que isso (o JPN225ft tem mínimo de 1 lote),
- * a ordem é recusada em vez de entrar com o lote mínimo.
+ * O teto de 2% é absoluto: se o mínimo do broker já arrisca mais do que isso a ordem
+ * é recusada. Nos índices o mínimo do broker é aceite até 4% (JPN225ft, FRA40), porque
+ * abaixo disso o lote mínimo não existe e o robô nunca entrava no índice.
  * Devolve { volume } ou { reason }.
  */
-function volumeFor(account, order, spec, price) {
+function volumeFor(account, order, spec, price, indexLike = false) {
   const equity = Number(account.equity ?? account.balance) || 0;
   const entry = Number(order.side === "long" ? price?.ask : price?.bid);
   const distance = Math.abs(entry - Number(order.sl));
@@ -286,22 +290,26 @@ function volumeFor(account, order, spec, price) {
         : 0;
   if (!(perLot > 0)) return { reason: "o broker não devolveu o valor do tick" };
 
-  // Lote máximo que respeita o teto de 2% sobre o capital.
-  const capVolume = (equity * MAX_RISK_PCT) / 100 / perLot;
+  const ceiling = indexLike ? INDEX_MAX_RISK_PCT : MAX_RISK_PCT;
+  // Lote máximo que respeita o teto sobre o capital.
+  const capVolume = (equity * ceiling) / 100 / perLot;
   const riskPct = Math.min(Number(account.risk_per_trade ?? 1), MAX_RISK_PCT);
   const wanted =
     account.lot_mode === "fixed"
       ? Math.min(Number(account.fixed_lot) || Number(spec?.minVolume) || 0.01, capVolume)
       : (equity * riskPct) / 100 / perLot;
 
-  const { volume, min } = stepDown(Math.min(wanted, Number(account.max_lot) || wanted), spec);
-  if (!(volume >= min) || !(volume > 0)) {
-    const minRisk = ((Number(spec?.minVolume) || 0) * perLot / equity) * 100;
-    return {
-      reason: `lote mínimo do broker (${spec?.minVolume}) arriscaria ${minRisk.toFixed(1)}% (máx. ${MAX_RISK_PCT}%)`,
-    };
-  }
-  return { volume };
+  const { volume } = stepDown(Math.min(wanted, capVolume, Number(account.max_lot) || wanted), spec);
+  if (volume > 0 && volume >= (Number(spec?.minVolume) || volume)) return { volume };
+
+  // Abaixo do mínimo do broker só se o próprio mínimo ainda couber no teto.
+  const minLot = Number(spec?.minVolume) || 0;
+  const minRisk = ((minLot * perLot) / equity) * 100;
+  if (minLot > 0 && minRisk <= ceiling) return { volume: Number(minLot.toFixed(2)) };
+
+  return {
+    reason: `lote mínimo do broker (${spec?.minVolume}) arriscaria ${minRisk.toFixed(1)}% (máx. ${ceiling}%)`,
+  };
 }
 
 /** Envia para a nuvem as ordens em fila que os robôs criaram. */
@@ -357,7 +365,8 @@ export async function dispatchCloudOrders(sdk, account) {
 
       const spec = await readSymbolSpecification(region, accountId, brokerSymbol);
       const price = await readSymbolPrice(region, accountId, brokerSymbol);
-      const sized = volumeFor({ ...account, equity }, order, spec, price);
+      const indexLike = getMarket(order.symbol)?.market === "indices";
+      const sized = volumeFor({ ...account, equity }, order, spec, price, indexLike);
       const volume = sized.volume;
       if (!volume) {
         await sdk.entities.MtOrder.update(order.id, {
