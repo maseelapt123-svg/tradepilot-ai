@@ -264,6 +264,7 @@ export const saveRobotFn = createServerFn({ method: "POST" })
       risk_per_trade: z.number().min(0.1).max(MAX_RISK_PCT).optional(),
       max_positions: z.number().min(0).max(50).optional(),
       min_confirmations: z.number().min(1).max(20).optional(),
+      entry_timeframe: z.enum(["auto", "5m", "15m", "30m", "1h", "4h"]).optional(),
       use_ai_filter: z.boolean().optional(),
       partial_tp: z.boolean().optional(),
       breakeven: z.boolean().optional(),

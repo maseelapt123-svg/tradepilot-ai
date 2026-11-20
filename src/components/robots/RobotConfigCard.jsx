@@ -6,6 +6,8 @@ import { Switch } from "@/components/ui/switch";
 import { runRobotCycleFn, saveRobotFn } from "@/lib/server-fns";
 import { fmtSigned } from "@/lib/format";
 
+const ENTRY_TIMEFRAMES = ["auto", "5m", "15m", "30m", "1h", "4h"];
+
 const TOGGLES = [
   { key: "enabled", label: "Ativo" },
   { key: "use_ai_filter", label: "Filtro IA" },
@@ -79,6 +81,28 @@ export default function RobotConfigCard({ robot, stats }) {
             />
           </label>
         ))}
+      </div>
+
+      <div className="mt-3">
+        <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">Velas de entrada</p>
+        <div className="mt-1.5 flex gap-1.5">
+          {ENTRY_TIMEFRAMES.map((tf) => {
+            const active = (robot.entry_timeframe ?? "auto") === tf;
+            return (
+              <button
+                key={tf}
+                onClick={() => save.mutate({ entry_timeframe: tf })}
+                className={`flex-1 rounded-lg border px-1.5 py-1 font-mono text-[10px] transition-colors ${
+                  active
+                    ? "border-primary/40 bg-primary/12 text-primary"
+                    : "border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {tf === "auto" ? "Auto" : tf}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2">

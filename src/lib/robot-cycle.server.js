@@ -132,8 +132,14 @@ export async function runRobotCycle(sdk, key) {
     return finish({ opened: 0, evaluated: 0, message: "Sem pares atribuídos — escolhe pares em «Vários pares»." });
   }
 
-  // Timeframe do setup aplicado pelo otimizador (quando é um só); «todos» corre em 1h.
-  const entryTf = robot.setup_timeframe && robot.setup_timeframe !== "todos" ? robot.setup_timeframe : "1h";
+  // Timeframe de entrada: o escolhido no robô; em «auto» segue o setup aplicado pelo
+  // otimizador (quando é um só) e «todos» corre em 1h.
+  const entryTf =
+    robot.entry_timeframe && robot.entry_timeframe !== "auto"
+      ? robot.entry_timeframe
+      : robot.setup_timeframe && robot.setup_timeframe !== "todos"
+        ? robot.setup_timeframe
+        : "1h";
   const scan = (assets) => mapLimit(assets, 6, (asset) => loadSignalBundle(asset, entryTf).catch(() => null));
   const collect = (bundles) =>
     bundles
