@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Cloud, Loader2, Plug, RefreshCw, Unplug } from "lucide-react";
+import MtCredentialsForm from "@/components/mt/MtCredentialsForm";
 
 const INPUT =
   "mt-1 h-10 w-full rounded-xl border border-border bg-secondary/40 px-3 font-mono text-[12px] text-foreground outline-none transition-colors focus:border-primary/50";
@@ -17,7 +18,8 @@ export default function MtCloudCard({
   connecting,
   onDisconnect,
   disconnecting,
-  onReconnect,
+  onSaveCredentials,
+  savingCredentials,
   onSync,
   syncing,
 }) {
@@ -25,7 +27,7 @@ export default function MtCloudCard({
 
   const linked = Boolean(account?.metaapi_account_id);
   const status = STATUS[account?.metaapi_status] ?? null;
-  const failed = account?.metaapi_status === "DISCONNECTED" || Boolean(account?.metaapi_error);
+
 
   const submit = () => {
     const value = accountId.trim();
@@ -71,25 +73,13 @@ export default function MtCloudCard({
             <Cell label="Região" value={account.metaapi_region || "—"} />
           </div>
 
-          {failed ? (
-            <div className="mt-2 rounded-xl border border-down/30 bg-down/[0.07] px-3 py-2">
-              <p className="font-mono text-[9px] leading-relaxed text-down">
-                {account.metaapi_error || "A conta não ficou ligada. Confirma o login, a password e o servidor."}
-              </p>
-              <button
-                type="button"
-                onClick={onReconnect}
-                disabled={disconnecting}
-                className="mt-2 w-full rounded-lg border border-down/40 py-1.5 font-display text-[11px] font-semibold text-down disabled:opacity-60"
-              >
-                Ligar conta
-              </button>
-            </div>
-          ) : account.metaapi_status && account.metaapi_status !== "CONNECTED" ? (
-            <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
-              A MetaAPI está a ligar a conta, isto leva 1 a 2 minutos. A ligação é tentada automaticamente.
-            </p>
-          ) : null}
+          {account.metaapi_status === "CONNECTED" ? null : (
+            <MtCredentialsForm
+              error={account.metaapi_error}
+              onSave={onSaveCredentials}
+              saving={savingCredentials}
+            />
+          )}
 
           <div className="mt-3 flex gap-2">
             <button

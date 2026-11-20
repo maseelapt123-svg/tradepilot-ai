@@ -14,6 +14,7 @@ import {
   getMtState,
   resetBridgeTokenFn,
   retryMtOrder,
+  saveMetaApiCredentials,
   saveMtSettings,
   syncMetaApiNow,
 } from "@/lib/mt-fns";
@@ -62,6 +63,14 @@ function MetaTraderScreen() {
       toast.success("Conta MetaAPI ligada");
     },
     onError: (error) => toast.error(error?.message ?? "Não foi possível ligar a conta"),
+  });
+  const saveCredentials = useMutation({
+    mutationFn: (data) => saveMetaApiCredentials({ data }),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Password enviada para a MetaAPI");
+    },
+    onError: (error) => toast.error(error?.message ?? "Não foi possível guardar a password"),
   });
   const disconnectCloud = useMutation({
     mutationFn: () => disconnectMetaApiAccount(),
@@ -139,7 +148,8 @@ function MetaTraderScreen() {
             connecting={connectCloud.isPending}
             onDisconnect={() => disconnectCloud.mutate()}
             disconnecting={disconnectCloud.isPending}
-            onReconnect={() => disconnectCloud.mutate()}
+            onSaveCredentials={saveCredentials.mutate}
+            savingCredentials={saveCredentials.isPending}
             onSync={() => syncCloud.mutate({})}
             syncing={syncCloud.isPending}
           />

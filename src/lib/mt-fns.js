@@ -2,7 +2,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { MT_DEFAULT_SETTINGS, loadMtAccount, mtDayKey, newBridgeToken } from "@/lib/mt-bridge.server";
-import { metaApiReady, readCloudAccount, runCloudBridge } from "@/lib/metaapi.server";
+import {
+  deployCloudAccount,
+  metaApiReady,
+  readCloudAccount,
+  runCloudBridge,
+  updateCloudAccountCredentials,
+} from "@/lib/metaapi.server";
 
 const Settings = z.object({
   enabled: z.boolean().optional(),
@@ -165,6 +171,32 @@ export const disconnectMetaApiAccount = createServerFn({ method: "POST" })
       metaapi_region: "",
       metaapi_error: "",
       metaapi_last_sync: null,
+      last_seen_at: null,
+    });
+  });
+
+/**
+ * Envia a password do MT5 para a conta já existente na MetaAPI e volta a tentar a
+ * ligação. A password segue direto para a nuvem e não é guardada na app.
+ */
+export const saveMetaApiCredentials = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ password: z.string().min(1).max(64) }))
+  .handler(async ({ data, context }) => {
+    const sdk = context.getBase44();
+    const account = await loadMtAccount(sdk);
+    if (!account?.metaapi_account_id) throw Object.assign(new Error("Sem conta MetaAPI ligada"), { status: 404 });
+
+    await updateCloudAccountCredentials(account.metaapi_account_id, {
+      password: data.password,
+      server: account.broker_server || undefined,
+    });
+    await deployCloudAccount(account.metaapi_account_id).catch(() => null);
+
+    const cloud = await readCloudAccount(account.metaapi_account_id);
+    return sdk.entities.MtAccount.update(account.id, {
+      metaapi_status: cloud?.connectionStatus ?? "CONNECTING",
+      metaapi_error: "",
       last_seen_at: null,
     });
   });
