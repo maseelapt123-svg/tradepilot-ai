@@ -247,7 +247,11 @@ export async function dispatchCloudOrders(sdk, account) {
 
       const result = await sendTrade(region, accountId, trade);
 
-      if (!String(result?.stringCode ?? "").includes("DONE")) {
+      // MT5 devolve TRADE_RETCODE_DONE; a MT4 devolve ERR_NO_ERROR.
+      const code = String(result?.stringCode ?? "");
+      const accepted = code.includes("DONE") || code === "ERR_NO_ERROR" || Boolean(result?.orderId);
+
+      if (!accepted) {
         await sdk.entities.MtOrder.update(order.id, {
           status: "rejected",
           message: String(result?.message ?? result?.stringCode ?? "ordem recusada").slice(0, 160),
