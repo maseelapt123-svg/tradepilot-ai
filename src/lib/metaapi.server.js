@@ -71,6 +71,28 @@ export function deployCloudAccount(accountId) {
   return call(`${PROVISIONING}/users/current/accounts/${accountId}/deploy`, { method: "POST" });
 }
 
+export function undeployCloudAccount(accountId) {
+  return call(`${PROVISIONING}/users/current/accounts/${accountId}/undeploy`, { method: "POST" });
+}
+
+/**
+ * Depois de trocar login, servidor ou password, a MetaAPI só volta a autenticar no
+ * broker se a conta for retirada e publicada outra vez. Ficamos a aguardar o estado.
+ */
+export async function reconnectCloudAccount(accountId) {
+  await undeployCloudAccount(accountId).catch(() => null);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  await deployCloudAccount(accountId);
+
+  let last = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    last = await readCloudAccount(accountId).catch(() => last);
+    if (last?.connectionStatus === "CONNECTED") return last;
+  }
+  return last;
+}
+
 export function readCloudAccount(accountId) {
   return call(`${PROVISIONING}/users/current/accounts/${accountId}`);
 }

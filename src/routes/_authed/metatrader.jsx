@@ -66,9 +66,10 @@ function MetaTraderScreen() {
   });
   const saveCredentials = useMutation({
     mutationFn: (data) => saveMetaApiCredentials({ data }),
-    onSuccess: () => {
+    onSuccess: (saved) => {
       invalidate();
-      toast.success("Password enviada para a MetaAPI");
+      if (saved?.metaapi_status === "CONNECTED") toast.success("Conta ligada ao broker");
+      else toast.error("A MetaAPI ainda não consegue entrar no broker");
     },
     onError: (error) => toast.error(error?.message ?? "Não foi possível guardar a password"),
   });

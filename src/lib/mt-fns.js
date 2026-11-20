@@ -3,9 +3,9 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { MT_DEFAULT_SETTINGS, loadMtAccount, mtDayKey, newBridgeToken } from "@/lib/mt-bridge.server";
 import {
-  deployCloudAccount,
   metaApiReady,
   readCloudAccount,
+  reconnectCloudAccount,
   runCloudBridge,
   updateCloudAccountCredentials,
 } from "@/lib/metaapi.server";
@@ -201,12 +201,17 @@ export const saveMetaApiCredentials = createServerFn({ method: "POST" })
       password: data.password,
       server,
     });
-    await deployCloudAccount(account.metaapi_account_id).catch(() => null);
 
-    const cloud = await readCloudAccount(account.metaapi_account_id);
+    // A MetaAPI só volta a autenticar no broker depois de retirar e publicar a conta.
+    const cloud = await reconnectCloudAccount(account.metaapi_account_id);
+    const status = cloud?.connectionStatus ?? "CONNECTING";
+
     return sdk.entities.MtAccount.update(account.id, {
-      metaapi_status: cloud?.connectionStatus ?? "CONNECTING",
-      metaapi_error: "",
+      metaapi_status: status,
+      metaapi_error:
+        status === "CONNECTED"
+          ? ""
+          : "A MetaAPI ainda não conseguiu autenticar no broker. Confirma o servidor exatamente como aparece no MT5 e usa a password principal da conta (não a do investidor).",
       account_login: login ? Number(login) : account.account_login,
       broker_server: server ?? account.broker_server,
       last_seen_at: null,
