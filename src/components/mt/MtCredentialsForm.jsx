@@ -10,12 +10,18 @@ export default function MtCredentialsForm({ account, error, onSave, saving, subm
   );
   const [server, setServer] = useState(account?.broker_server ?? "");
   const [password, setPassword] = useState("");
+  const [platform, setPlatform] = useState(account?.metaapi_platform === "mt4" ? "mt4" : "mt5");
 
   const ready = /^\d{3,12}$/.test(login.trim()) && server.trim().length >= 3 && password.trim().length > 0;
 
   const submit = () => {
     if (!ready) return;
-    onSave({ login: login.trim(), server: server.trim(), password: password.trim() });
+    onSave({
+      login: login.trim(),
+      server: server.trim(),
+      password: password.trim(),
+      ...(blankLogin ? { platform } : {}),
+    });
   };
 
   return (
@@ -32,6 +38,23 @@ export default function MtCredentialsForm({ account, error, onSave, saving, subm
           {hint ?? "A conta ainda não está ligada. Confirma o login, o servidor do MT5 e a password principal."}
         </p>
       )}
+
+      {blankLogin ? (
+        <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg border border-border/70 bg-background/40 p-1">
+          {["mt4", "mt5"].map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setPlatform(value)}
+              className={`rounded-md py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] transition-colors ${
+                platform === value ? "bg-primary/15 text-primary" : "text-muted-foreground"
+              }`}
+            >
+              {value.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-2">
         <label className="block">

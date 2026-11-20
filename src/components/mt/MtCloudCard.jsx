@@ -124,7 +124,7 @@ export default function MtCloudCard({
               }}
               saving={creating}
               submitLabel="Criar conta demo nova"
-              hint="Cria a demo nova no portal do broker e cola aqui o login, o servidor e a password. Esta conta passa a ser a ligada à app."
+              hint="Escolhe a plataforma da conta (MT4 ou MT5), cria a demo no portal do broker e cola aqui o login, o servidor e a password. Esta conta passa a ser a ligada à app."
             />
           ) : (
             <button
@@ -182,7 +182,7 @@ export default function MtCloudCard({
             onSave={onCreate}
             saving={creating}
             submitLabel="Criar conta na MetaAPI"
-            hint="Cria a demo nova no portal da Vantage e cola aqui o login, o servidor e a password: a app cria a conta na MetaAPI e liga-a ao broker."
+            hint="Escolhe MT4 ou MT5, cria a demo nova no portal da Vantage e cola aqui o login, o servidor e a password: a app cria a conta na MetaAPI e liga-a ao broker."
           />
 
           <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
