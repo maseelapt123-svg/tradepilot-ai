@@ -26,6 +26,7 @@ export default function MtCloudCard({
   syncing,
 }) {
   const [accountId, setAccountId] = useState("");
+  const [newAccount, setNewAccount] = useState(false);
 
   const linked = Boolean(account?.metaapi_account_id);
   const status = STATUS[account?.metaapi_status] ?? null;
@@ -113,6 +114,29 @@ export default function MtCloudCard({
             </button>
           </div>
 
+          {newAccount ? (
+            <MtCredentialsForm
+              account={account}
+              blankLogin
+              onSave={(data) => {
+                setNewAccount(false);
+                onCreate(data);
+              }}
+              saving={creating}
+              submitLabel="Criar conta demo nova"
+              hint="Cria a demo nova no portal do broker e cola aqui o login, o servidor e a password. Esta conta passa a ser a ligada à app."
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setNewAccount(true)}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-border py-2 font-display text-[11px] text-muted-foreground"
+            >
+              <Plug className="h-3.5 w-3.5" strokeWidth={2.2} />
+              Criar conta demo nova no mesmo broker
+            </button>
+          )}
+
           <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted-foreground">
             As ordens dos robôs são executadas na nuvem da MetaAPI com os lotes e o risco definidos abaixo.
           </p>
@@ -153,11 +177,12 @@ export default function MtCloudCard({
 
           <MtCredentialsForm
             account={account}
+            blankLogin
             error={account?.metaapi_error}
             onSave={onCreate}
             saving={creating}
             submitLabel="Criar conta na MetaAPI"
-            hint="Conta nova no MT5? Cria aqui a conta na MetaAPI com o login, o servidor e a password."
+            hint="Cria a demo nova no portal da Vantage e cola aqui o login, o servidor e a password: a app cria a conta na MetaAPI e liga-a ao broker."
           />
 
           <p className="mt-2 font-mono text-[9px] leading-relaxed text-muted-foreground">

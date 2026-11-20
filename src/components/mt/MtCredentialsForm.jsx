@@ -4,8 +4,10 @@ import { KeyRound, Loader2 } from "lucide-react";
 const INPUT =
   "mt-1 h-10 w-full rounded-xl border border-border bg-secondary/40 px-3 font-mono text-[12px] text-foreground outline-none transition-colors focus:border-primary/50";
 
-export default function MtCredentialsForm({ account, error, onSave, saving, submitLabel, hint }) {
-  const [login, setLogin] = useState(account?.account_login ? String(account.account_login) : "");
+export default function MtCredentialsForm({ account, error, onSave, saving, submitLabel, hint, blankLogin }) {
+  const [login, setLogin] = useState(
+    !blankLogin && account?.account_login ? String(account.account_login) : "",
+  );
   const [server, setServer] = useState(account?.broker_server ?? "");
   const [password, setPassword] = useState("");
 

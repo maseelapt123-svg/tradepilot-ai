@@ -9,6 +9,7 @@ import {
   readCloudAccount,
   reconnectCloudAccount,
   runCloudBridge,
+  undeployCloudAccount,
   updateCloudAccountCredentials,
 } from "@/lib/metaapi.server";
 
@@ -184,6 +185,7 @@ export const createMetaApiAccountFn = createServerFn({ method: "POST" })
       }));
 
     const platform = data.platform ?? existing.metaapi_platform ?? "mt5";
+    const previousId = existing.metaapi_account_id;
 
     let cloud = null;
     try {
@@ -206,6 +208,8 @@ export const createMetaApiAccountFn = createServerFn({ method: "POST" })
     }
 
     const accountId = cloud?.id ?? cloud?._id;
+    // A conta antiga deixa de ser publicada para não ocupar um lugar na MetaAPI.
+    if (previousId && previousId !== accountId) await undeployCloudAccount(previousId).catch(() => null);
     await deployCloudAccount(accountId).catch(() => null);
     const cloudState = await readCloudAccount(accountId).catch(() => null);
 
