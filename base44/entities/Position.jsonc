@@ -72,6 +72,14 @@
     "pnl_pct": {
       "type": "number"
     },
+    "tp1_done": {
+      "type": "boolean",
+      "default": false
+    },
+    "breakeven_done": {
+      "type": "boolean",
+      "default": false
+    },
     "opened_at": {
       "type": "string",
       "format": "date-time"

@@ -40,6 +40,10 @@
       "type": "boolean",
       "default": false
     },
+    "breakeven": {
+      "type": "boolean",
+      "default": false
+    },
     "remove_negatives": {
       "type": "boolean",
       "default": false

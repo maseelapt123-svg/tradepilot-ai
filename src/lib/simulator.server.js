@@ -21,6 +21,13 @@ const MAX_BARS = 260;
 const MAX_CURVE_POINTS = 90;
 const DEFAULT_STOP_ATR = 1.5;
 const DEFAULT_RR = 2;
+
+// Gestão de saídas testada no comparador: a 1R fecha metade (TP1) e/ou o stop passa
+// para a entrada (break even).
+const TP1_R = 1;
+const TP1_PART = 0.5;
+const BE_R = 1;
+const MANAGE_VARIANTS = ["none", "tp1", "be", "both"];
 const BOOK_TTL = 4 * 60 * 1000;
 const BOOK_CACHE_MAX = 21;
 
@@ -105,6 +112,58 @@ function trendAllows(ctx, index, direction) {
   return direction === "long" ? rsi[index] > 45 && rsi[index] < 78 : rsi[index] > 22 && rsi[index] < 55;
 }
 
+// Percorre as velas até ao stop, ao alvo ou ao limite de tempo e devolve a saída.
+// manage liga o TP1 (fecha metade a 1R) e o break even (stop na entrada a 1R).
+function exitFor(candles, i, last, long, entry, risk, target, hold, manage) {
+  let stop = long ? entry - risk : entry + risk;
+  let tp1 = 0;
+  let realized = 0;
+  let beMoved = false;
+  const limit = Math.min(last, i + hold);
+  let exitPrice = null;
+  let exitIndex = limit;
+
+  for (let k = i + 1; k <= limit; k += 1) {
+    const bar = candles[k];
+
+    if (manage.tp1 && !tp1) {
+      const level = long ? entry + risk * TP1_R : entry - risk * TP1_R;
+      if (long ? bar.h >= level : bar.l <= level) {
+        tp1 = TP1_PART;
+        realized = (long ? level - entry : entry - level) * TP1_PART;
+        if (manage.be) {
+          stop = entry;
+          beMoved = true;
+        }
+      }
+    }
+
+    if (manage.be && !beMoved && !tp1) {
+      const level = long ? entry + risk * BE_R : entry - risk * BE_R;
+      if (long ? bar.h >= level : bar.l <= level) {
+        stop = entry;
+        beMoved = true;
+      }
+    }
+
+    if (long ? bar.l <= stop : bar.h >= stop) {
+      exitPrice = stop;
+      exitIndex = k;
+      break;
+    }
+    if (long ? bar.h >= target : bar.l <= target) {
+      exitPrice = target;
+      exitIndex = k;
+      break;
+    }
+  }
+  if (exitPrice == null) exitPrice = candles[exitIndex].c;
+
+  const remaining = 1 - tp1;
+  const diff = realized + (long ? exitPrice - entry : entry - exitPrice) * remaining;
+  return { exit: exitPrice, exit_at: candles[exitIndex].t, index: exitIndex, diff };
+}
+
 function collectTrades(dataset, setup, options, out) {
   const { candles, ctx, start, asset } = dataset;
   if (setup.targets && !setup.targets.has(`${asset.symbol}|${options.timeframe}`)) return;
@@ -128,62 +187,40 @@ function collectTrades(dataset, setup, options, out) {
     }
 
     const long = direction === "long";
-    const stop = long ? entry - risk : entry + risk;
     const target = long ? entry + risk * setup.rr : entry - risk * setup.rr;
-    const limit = Math.min(last, i + options.hold);
-    let exitPrice = null;
-    let exitIndex = limit;
-
-    for (let k = i + 1; k <= limit; k += 1) {
-      const bar = candles[k];
-      if (long) {
-        if (bar.l <= stop) {
-          exitPrice = stop;
-          exitIndex = k;
-          break;
+    const none = exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: false, be: false });
+    const variants = options.variants
+      ? {
+          none,
+          tp1: exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: true, be: false }),
+          be: exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: false, be: true }),
+          both: exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: true, be: true }),
         }
-        if (bar.h >= target) {
-          exitPrice = target;
-          exitIndex = k;
-          break;
-        }
-      } else {
-        if (bar.h >= stop) {
-          exitPrice = stop;
-          exitIndex = k;
-          break;
-        }
-        if (bar.l <= target) {
-          exitPrice = target;
-          exitIndex = k;
-          break;
-        }
-      }
-    }
-    if (exitPrice == null) exitPrice = candles[exitIndex].c;
+      : null;
 
     out.push({
       symbol: asset.symbol,
       name: asset.name,
       side: direction,
       at: candles[i].t,
-      exit_at: candles[exitIndex].t,
+      exit_at: none.exit_at,
       entry,
-      exit: exitPrice,
+      exit: none.exit,
       risk,
       atr,
-      diff: long ? exitPrice - entry : entry - exitPrice,
+      diff: none.diff,
+      variants,
       setup: setup.n,
       setup_name: setup.name,
       timeframe: options.timeframe,
     });
 
-    i = exitIndex + 1;
+    i = none.index + 1;
   }
 }
 
-async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signature }) {
-  const key = `${period}|${timeframe}|${mode}|${aiFilter ? 1 : 0}|${signature ?? ""}`;
+async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signature, variants }) {
+  const key = `${period}|${timeframe}|${mode}|${aiFilter ? 1 : 0}|${variants ? "v" : ""}|${signature ?? ""}`;
   const cached = BOOK_CACHE.get(key);
   if (cached && Date.now() - cached.at < BOOK_TTL) return cached.value;
 
@@ -205,7 +242,7 @@ async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signat
   });
   const datasets = loaded.filter(Boolean);
   const trades = [];
-  const options = { hold: TF_HOLD[timeframe] ?? 12, aiFilter, timeframe };
+  const options = { hold: TF_HOLD[timeframe] ?? 12, aiFilter, timeframe, variants: !!variants };
 
   datasets.forEach((dataset) => {
     setups.forEach((setup) => collectTrades(dataset, setup, options, trades));
@@ -412,5 +449,101 @@ export async function runSimulation(config) {
       risk_pct: RISK_PCT,
       max_open: MAX_OPEN,
     },
+  };
+}
+
+function simulateVariant(trades, variant, config) {
+  const startBalance = config.balance;
+  let balance = startBalance;
+  let peak = startBalance;
+  let maxDD = 0;
+  let wins = 0;
+  let gain = 0;
+  let loss = 0;
+  let count = 0;
+  const open = [];
+
+  for (const trade of trades) {
+    if (balance <= 0) break;
+    const exit = trade.variants[variant];
+
+    for (let k = open.length - 1; k >= 0; k -= 1) {
+      if (open[k].exit_at <= trade.at) open.splice(k, 1);
+    }
+    if (open.length >= MAX_OPEN) continue;
+    if (open.some((position) => position.symbol === trade.symbol)) continue;
+
+    const basis = config.compound ? balance : startBalance;
+    const units = (basis * RISK_PCT) / 100 / trade.risk;
+    const spreadCost = config.spread ? trade.atr * SPREAD_ATR : 0;
+    const pnl = (exit.diff - spreadCost) * units;
+
+    balance = Math.max(balance + pnl, 0);
+    if (pnl > 0) {
+      wins += 1;
+      gain += pnl;
+    } else {
+      loss += Math.abs(pnl);
+    }
+    if (balance > peak) peak = balance;
+    const drawdown = peak > 0 ? ((peak - balance) / peak) * 100 : 0;
+    if (drawdown > maxDD) maxDD = drawdown;
+
+    open.push({ symbol: trade.symbol, exit_at: exit.exit_at });
+    count += 1;
+  }
+
+  return {
+    variant,
+    trades: count,
+    final_balance: Number(balance.toFixed(2)),
+    net_pnl: Number((balance - startBalance).toFixed(2)),
+    return_pct: startBalance > 0 ? Number((((balance - startBalance) / startBalance) * 100).toFixed(2)) : 0,
+    win_rate: count ? Number(((wins / count) * 100).toFixed(1)) : 0,
+    max_dd: Number(maxDD.toFixed(1)),
+    profit_factor: loss > 0 ? Number((gain / loss).toFixed(2)) : gain > 0 ? 9.99 : 0,
+  };
+}
+
+/** Corre a mesma simulação com e sem TP1 e break even e diz qual rende mais. */
+export async function compareManage(config) {
+  const started = Date.now();
+  const timeframes = (config.timeframes?.length ? config.timeframes : TIMEFRAMES).filter((tf) => TF_MS[tf]);
+  const mode = config.mode === "all" ? "all" : "optimized";
+  const setups = setupUniverse(mode === "optimized" ? config.optimized : null, {
+    removeNegatives: !!config.removeNegatives,
+    useTargets: mode === "optimized",
+  });
+  const signature = `${mode}|${config.removeNegatives ? "neg" : "all"}|${config.runId ?? ""}`;
+
+  const all = [];
+  let datasets = 0;
+  for (const timeframe of timeframes) {
+    const book = await timeframeBook({
+      period: config.period,
+      timeframe,
+      setups,
+      aiFilter: !!config.aiFilter,
+      mode,
+      signature,
+      variants: true,
+    });
+    datasets += book.datasets;
+    all.push(...book.trades);
+  }
+  all.sort((a, b) => a.at - b.at);
+
+  const rows = MANAGE_VARIANTS.map((variant) => simulateVariant(all, variant, config));
+  const best = rows.reduce((acc, row) => (!acc || row.net_pnl > acc.net_pnl ? row : acc), null);
+
+  return {
+    rows,
+    best: best?.variant ?? null,
+    trades: all.length,
+    setups_tested: setups.length,
+    timeframes: timeframes.length,
+    datasets,
+    start_balance: config.balance,
+    duration_ms: Date.now() - started,
   };
 }

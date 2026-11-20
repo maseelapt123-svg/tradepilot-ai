@@ -265,6 +265,7 @@ export const saveRobotFn = createServerFn({ method: "POST" })
       min_confirmations: z.number().min(1).max(20).optional(),
       use_ai_filter: z.boolean().optional(),
       partial_tp: z.boolean().optional(),
+      breakeven: z.boolean().optional(),
       remove_negatives: z.boolean().optional(),
       enabled: z.boolean().optional(),
       pairs: z.array(z.string().max(16)).max(60).optional(),

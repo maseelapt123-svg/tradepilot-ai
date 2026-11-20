@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import SimOptimizerCard from "@/components/simulator/SimOptimizerCard";
 import SimForm from "@/components/simulator/SimForm";
+import SimManageCompare from "@/components/simulator/SimManageCompare";
 import SimSummary from "@/components/simulator/SimSummary";
 import SimEquityChart from "@/components/simulator/SimEquityChart";
 import SimTimeframeTable from "@/components/simulator/SimTimeframeTable";
@@ -113,6 +114,8 @@ function SimulatorScreen() {
       />
 
       <SimForm form={form} onChange={onChange} onSubmit={submit} pending={pending} />
+
+      {!pending ? <SimManageCompare form={form} /> : null}
 
       {pending ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-border bg-card/50 px-4 py-10 text-center font-mono text-[10px] text-muted-foreground">

@@ -3,6 +3,12 @@ import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.serv
 import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.server";
 
+// Gestão de saídas: a 1R fecha metade da posição (TP1) e o stop passa para a entrada
+// (break even). Cada robô pode desligar uma, outra ou as duas.
+const TP1_R = 1;
+const TP1_PART = 0.5;
+const BE_R = 1;
+
 // Ciclo de um robô: fecha o que bateu no stop/alvo, escolhe os melhores sinais e abre
 // entradas. Corre a pedido (botão) ou pelo workflow agendado, sempre com o registo em
 // RobotRun — é assim que se percebe porque houve ou não entrada.
@@ -32,10 +38,61 @@ export async function runRobotCycle(sdk, key) {
   const quoteMap = await loadQuoteMap();
   const closedIds = new Set();
   let closedNow = 0;
+  let tp1Now = 0;
+  let beNow = 0;
   for (const position of view.open.filter((p) => p.robot === robot.key)) {
     const price = quoteMap.get(position.symbol)?.price;
     if (!price) continue;
     const long = position.side === "long";
+    const entry = Number(position.entry_price) || 0;
+    const rawRisk = Math.abs(entry - Number(position.stop_loss) || 0);
+    // Com o stop na entrada (break even) já não há 1R para medir.
+    const risk = rawRisk > 0 ? rawRisk : position.breakeven_done ? 0 : entry * 0.01;
+    const rNow = risk > 0 ? (long ? price - entry : entry - price) / risk : 0;
+
+    // TP1: fecha metade a 1R e deixa o resto correr até ao alvo.
+    if (robot.partial_tp && !position.tp1_done && rNow >= TP1_R) {
+      const size = Number(position.size) || 0;
+      const part = Number((size * TP1_PART).toFixed(4));
+      if (part > 0) {
+        const tp1Price = long ? entry + risk * TP1_R : entry - risk * TP1_R;
+        const diff = long ? tp1Price - entry : entry - tp1Price;
+        await sdk.entities.Position.create({
+          symbol: position.symbol,
+          name: position.name,
+          market: position.market,
+          side: position.side,
+          size: part,
+          entry_price: entry,
+          stop_loss: position.stop_loss,
+          take_profit: position.take_profit,
+          exit_price: Number(tp1Price.toFixed(6)),
+          status: "closed",
+          robot: position.robot,
+          strategy: position.strategy,
+          pnl: Number((diff * part).toFixed(2)),
+          pnl_pct: Number(((diff / entry) * 100).toFixed(2)),
+          opened_at: position.opened_at,
+          closed_at: new Date().toISOString(),
+          closed_reason: "TP1 (metade)",
+        });
+        position.size = Number((size - part).toFixed(4));
+        await sdk.entities.Position.update(position.id, { size: position.size, tp1_done: true });
+        tp1Now += 1;
+      }
+    }
+
+    // Break even: a partir de 1R o stop passa para a entrada.
+    if (robot.breakeven && !position.breakeven_done && rNow >= BE_R) {
+      position.stop_loss = Number(entry.toFixed(6));
+      position.breakeven_done = true;
+      await sdk.entities.Position.update(position.id, {
+        stop_loss: position.stop_loss,
+        breakeven_done: true,
+      });
+      beNow += 1;
+    }
+
     const hitTp = position.take_profit && (long ? price >= position.take_profit : price <= position.take_profit);
     const hitSl = position.stop_loss && (long ? price <= position.stop_loss : price >= position.stop_loss);
     if (!hitTp && !hitSl) continue;
@@ -52,7 +109,11 @@ export async function runRobotCycle(sdk, key) {
     closedIds.add(position.id);
     closedNow += 1;
   }
-  const closedNote = closedNow ? ` Fechou ${closedNow} posição(ões) no stop/alvo.` : "";
+  const notes = [];
+  if (closedNow) notes.push(`Fechou ${closedNow} posição(ões) no stop/alvo.`);
+  if (tp1Now) notes.push(`TP1 em ${tp1Now} posição(ões).`);
+  if (beNow) notes.push(`Break even em ${beNow} posição(ões).`);
+  const closedNote = notes.length ? ` ${notes.join(" ")}` : "";
 
   const openOfRobot = view.open.filter((p) => p.robot === robot.key && !closedIds.has(p.id)).length;
   const slots = robot.max_positions > 0 ? Math.max(robot.max_positions - openOfRobot, 0) : 8;
