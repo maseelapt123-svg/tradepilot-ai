@@ -9,6 +9,7 @@ import { decodeResults } from "@/lib/optimizer-format";
 import { buildSetupPatch, persistOptimizerRun } from "@/lib/optimizer-shared";
 import { runRobotCycle } from "@/lib/robot-cycle.server";
 import {
+  MAX_RISK_PCT,
   STARTING_BALANCE,
   ensurePortfolio,
   ensureRobots,
@@ -174,7 +175,7 @@ export const openPositionFn = createServerFn({ method: "POST" })
       symbol: z.string().min(1).max(16),
       side: z.enum(["long", "short"]),
       size: z.number().positive().max(1_000_000).optional(),
-      risk_percent: z.number().min(0.1).max(10).optional(),
+      risk_percent: z.number().min(0.1).max(MAX_RISK_PCT).optional(),
       stop_loss: z.number().positive().optional(),
       take_profit: z.number().positive().optional(),
       robot: z.enum(["robo1", "robo2", "manual"]).optional(),
@@ -260,7 +261,7 @@ export const saveRobotFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
       key: z.enum(["robo1", "robo2"]),
-      risk_per_trade: z.number().min(0.1).max(10).optional(),
+      risk_per_trade: z.number().min(0.1).max(MAX_RISK_PCT).optional(),
       max_positions: z.number().min(0).max(50).optional(),
       min_confirmations: z.number().min(1).max(20).optional(),
       use_ai_filter: z.boolean().optional(),

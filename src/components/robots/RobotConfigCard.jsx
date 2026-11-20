@@ -16,7 +16,7 @@ const TOGGLES = [
 
 export default function RobotConfigCard({ robot, stats }) {
   const [draft, setDraft] = useState({
-    risk_per_trade: robot.risk_per_trade ?? 1,
+    risk_per_trade: Math.min(robot.risk_per_trade ?? 1, 2),
     min_confirmations: robot.min_confirmations ?? 9,
     max_positions: robot.max_positions ?? 0,
   });
@@ -91,7 +91,7 @@ export default function RobotConfigCard({ robot, stats }) {
             save.mutate({ risk_per_trade: next });
           }}
           onPlus={() => {
-            const next = Math.min(10, Number((draft.risk_per_trade + 0.1).toFixed(1)));
+            const next = Math.min(2, Number((draft.risk_per_trade + 0.1).toFixed(1)));
             setDraft((d) => ({ ...d, risk_per_trade: next }));
             save.mutate({ risk_per_trade: next });
           }}

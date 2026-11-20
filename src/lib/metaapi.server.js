@@ -259,7 +259,8 @@ function volumeFor(account, order, spec, price) {
   if (account.lot_mode === "fixed") return roundVolume(Number(account.fixed_lot) || 0.01, spec);
 
   const equity = Number(account.equity ?? account.balance) || 0;
-  const riskAmount = (equity * Number(account.risk_per_trade ?? 1)) / 100;
+  // Teto de 2%: o lote nunca arrisca mais do que isso, mesmo com risco maior guardado.
+  const riskAmount = (equity * Math.min(Number(account.risk_per_trade ?? 1), 2)) / 100;
   const entry = Number(order.side === "long" ? price?.ask : price?.bid);
   const distance = Math.abs(entry - Number(order.sl));
   if (!(riskAmount > 0) || !(distance > 0)) return null;

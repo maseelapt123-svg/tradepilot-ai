@@ -3,7 +3,7 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 
 const FIELDS = [
-  { key: "risk_per_trade", label: "Risco por trade", suffix: "%", step: "0.1", min: "0.1", max: "10" },
+  { key: "risk_per_trade", label: "Risco por trade (máx. 2%)", suffix: "%", step: "0.1", min: "0.1", max: "2" },
   { key: "max_lot", label: "Lote máximo", suffix: "lots", step: "0.01", min: "0.01", max: "100" },
   { key: "max_positions", label: "Máx. posições", suffix: "no MT5", step: "1", min: "1", max: "50" },
   { key: "max_daily_loss_pct", label: "Perda diária máx.", suffix: "%", step: "0.5", min: "0.5", max: "50" },

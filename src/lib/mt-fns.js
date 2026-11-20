@@ -17,7 +17,7 @@ const Settings = z.object({
   enabled: z.boolean().optional(),
   mode: z.enum(["demo", "real"]).optional(),
   auto_send: z.boolean().optional(),
-  risk_per_trade: z.number().min(0.1).max(10).optional(),
+  risk_per_trade: z.number().min(0.1).max(2).optional(),
   lot_mode: z.enum(["risk", "fixed"]).optional(),
   fixed_lot: z.number().min(0.01).max(100).optional(),
   max_lot: z.number().min(0.01).max(100).optional(),

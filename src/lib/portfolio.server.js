@@ -2,6 +2,10 @@ import { loadQuoteMap } from "@/lib/market-data.server";
 
 export const STARTING_BALANCE = 10000;
 
+// Teto de risco por trade: nenhuma entrada arrisca mais do que 2% do capital,
+// mesmo que a configuração do robô ou o formulário peçam mais.
+export const MAX_RISK_PCT = 2;
+
 export const DEFAULT_ROBOTS = [
   {
     key: "robo1",
@@ -147,7 +151,8 @@ export async function loadPortfolioView(sdk) {
 }
 
 export function sizeByRisk(equity, riskPercent, price, stopLoss) {
-  const riskAmount = (equity * riskPercent) / 100;
+  const pct = Math.min(Math.max(Number(riskPercent) || 0, 0.1), MAX_RISK_PCT);
+  const riskAmount = (equity * pct) / 100;
   const distance = Math.abs(price - stopLoss);
   if (!distance) return 1;
   const size = riskAmount / distance;

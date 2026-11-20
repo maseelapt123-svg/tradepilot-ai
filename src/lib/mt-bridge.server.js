@@ -104,7 +104,7 @@ export async function queueSignalOrder(sdk, signal) {
     mode: current.mode ?? "demo",
     robot: signal.robot ?? "manual",
     strategy: signal.strategy ?? "Manual",
-    risk_percent: Number(current.risk_per_trade ?? 1),
+    risk_percent: Math.min(Number(current.risk_per_trade ?? 1), 2),
     entry_hint: Number(price.toFixed(6)),
     sl: Number(sl.toFixed(6)),
     tp: Number(tp.toFixed(6)),
