@@ -32,6 +32,7 @@ function SimulatorScreen() {
     spread: true,
     compound: true,
     aiFilter: false,
+    manage: "none",
   });
 
   const call = useServerFn(runSimulationFn);
@@ -64,6 +65,7 @@ function SimulatorScreen() {
       spread: form.spread,
       compound: form.compound,
       aiFilter: form.aiFilter,
+      manage: form.manage,
     });
   };
 

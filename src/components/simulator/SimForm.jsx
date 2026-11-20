@@ -1,6 +1,7 @@
 import { Loader2, Play } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { SIM_MANAGE } from "@/lib/sim-manage";
 import { SIM_PERIODS, SIM_PERIOD_KEYS } from "@/lib/sim-periods";
 import { STRATEGY_COUNT } from "@/lib/strategies";
 import { TF_LONG, TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
@@ -142,6 +143,30 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
       </div>
       <p className="mt-1.5 font-mono text-[9px] text-muted-foreground">
         {form.timeframes.length} de {TIMEFRAMES.length} · até 260 velas de {SIM_PERIODS[form.period]?.label ?? "1 mês"}
+      </p>
+
+      <p className="mt-3 font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Gestão de saída</p>
+      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+        {SIM_MANAGE.map((option) => {
+          const active = form.manage === option.key;
+          return (
+            <button
+              key={option.key}
+              type="button"
+              onClick={() => onChange({ manage: option.key })}
+              className={`rounded-lg border px-2 py-1.5 font-display text-[10.5px] transition-colors ${
+                active
+                  ? "border-primary/40 bg-primary/15 text-primary"
+                  : "border-border bg-card/40 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-1.5 font-mono text-[9px] leading-relaxed text-muted-foreground">
+        {SIM_MANAGE.find((option) => option.key === form.manage)?.hint}
       </p>
 
       <div className="mt-3 divide-y divide-border/60 rounded-xl border border-border/70">

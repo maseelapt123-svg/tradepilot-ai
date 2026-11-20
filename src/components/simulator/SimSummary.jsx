@@ -1,4 +1,5 @@
 import { fmtMoney, fmtPct, fmtSigned } from "@/lib/format";
+import { SIM_MANAGE_LABELS } from "@/lib/sim-manage";
 
 export default function SimSummary({ run }) {
   const positive = run.net_pnl >= 0;
@@ -69,7 +70,8 @@ export default function SimSummary({ run }) {
         {run.optimized ? "stop × ATR e R:R do otimizador" : "stop 1,5× ATR · R:R 2"} ·{" "}
         {run.settings.spread ? "com spreads" : "sem spreads"} ·{" "}
         {run.settings.compound ? "juro composto" : "risco fixo"} ·{" "}
-        {run.settings.ai_filter ? "com filtro IA" : "sem filtro IA"}
+        {run.settings.ai_filter ? "com filtro IA" : "sem filtro IA"} ·{" "}
+        {(SIM_MANAGE_LABELS[run.settings.manage] ?? "sem gestão").toLowerCase()}
       </p>
       {run.live_share < 100 ? (
         <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">

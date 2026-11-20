@@ -27,6 +27,13 @@ const DEFAULT_RR = 2;
 const TP1_R = 1;
 const TP1_PART = 0.5;
 const MANAGE_VARIANTS = ["none", "tp1", "be", "both"];
+const NO_MANAGE = { tp1: false, be: false };
+const MANAGE_FLAGS = {
+  none: NO_MANAGE,
+  tp1: { tp1: true, be: false },
+  be: { tp1: false, be: true },
+  both: { tp1: true, be: true },
+};
 const BOOK_TTL = 4 * 60 * 1000;
 const BOOK_CACHE_MAX = 21;
 
@@ -189,10 +196,11 @@ function collectTrades(dataset, setup, options, out) {
 
     const long = direction === "long";
     const target = long ? entry + risk * setup.rr : entry - risk * setup.rr;
-    const none = exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: false, be: false });
+    const manage = options.manage ?? NO_MANAGE;
+    const chosen = exitFor(candles, i, last, long, entry, risk, target, options.hold, manage);
     const variants = options.variants
       ? {
-          none,
+          none: manage.tp1 || manage.be ? exitFor(candles, i, last, long, entry, risk, target, options.hold, NO_MANAGE) : chosen,
           tp1: exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: true, be: false }),
           be: exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: false, be: true }),
           both: exitFor(candles, i, last, long, entry, risk, target, options.hold, { tp1: true, be: true }),
@@ -204,24 +212,27 @@ function collectTrades(dataset, setup, options, out) {
       name: asset.name,
       side: direction,
       at: candles[i].t,
-      exit_at: none.exit_at,
+      exit_at: chosen.exit_at,
       entry,
-      exit: none.exit,
+      exit: chosen.exit,
       risk,
       atr,
-      diff: none.diff,
+      diff: chosen.diff,
       variants,
       setup: setup.n,
       setup_name: setup.name,
       timeframe: options.timeframe,
     });
 
-    i = none.index + 1;
+    i = chosen.index + 1;
   }
 }
 
-async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signature, variants }) {
-  const key = `${period}|${timeframe}|${mode}|${aiFilter ? 1 : 0}|${variants ? "v" : ""}|${signature ?? ""}`;
+async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signature, variants, manage }) {
+  const flags = manage ?? NO_MANAGE;
+  const key = `${period}|${timeframe}|${mode}|${aiFilter ? 1 : 0}|${variants ? "v" : ""}|${flags.tp1 ? 1 : 0}${
+    flags.be ? 1 : 0
+  }|${signature ?? ""}`;
   const cached = BOOK_CACHE.get(key);
   if (cached && Date.now() - cached.at < BOOK_TTL) return cached.value;
 
@@ -243,7 +254,13 @@ async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signat
   });
   const datasets = loaded.filter(Boolean);
   const trades = [];
-  const options = { hold: TF_HOLD[timeframe] ?? 12, aiFilter, timeframe, variants: !!variants };
+  const options = {
+    hold: TF_HOLD[timeframe] ?? 12,
+    aiFilter,
+    timeframe,
+    variants: !!variants,
+    manage: flags,
+  };
 
   datasets.forEach((dataset) => {
     setups.forEach((setup) => collectTrades(dataset, setup, options, trades));
@@ -280,6 +297,8 @@ export async function runSimulation(config) {
     useTargets: mode === "optimized",
   });
   const signature = `${removeNegatives ? "neg" : "all"}|${config.runId ?? ""}`;
+  const manageKey = MANAGE_FLAGS[config.manage] ? config.manage : "none";
+  const manage = MANAGE_FLAGS[manageKey];
 
   const startBalance = config.balance;
   let balance = startBalance;
@@ -306,6 +325,7 @@ export async function runSimulation(config) {
       aiFilter: !!config.aiFilter,
       mode,
       signature,
+      manage,
     });
     datasets += book.datasets;
     liveDatasets += book.live;
@@ -449,6 +469,7 @@ export async function runSimulation(config) {
       ai_filter: !!config.aiFilter,
       risk_pct: RISK_PCT,
       max_open: MAX_OPEN,
+      manage: manageKey,
     },
   };
 }

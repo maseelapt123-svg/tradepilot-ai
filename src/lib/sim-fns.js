@@ -22,6 +22,7 @@ export const runSimulationFn = createServerFn({ method: "POST" })
       compound: z.boolean().optional(),
       aiFilter: z.boolean().optional(),
       removeNegatives: z.boolean().optional(),
+      manage: z.enum(["none", "tp1", "be", "both"]).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -40,6 +41,7 @@ export const runSimulationFn = createServerFn({ method: "POST" })
       spread: !!data.spread,
       compound: !!data.compound,
       aiFilter: !!data.aiFilter,
+      manage: data.manage ?? "none",
     });
   });
 
