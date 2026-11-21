@@ -7,6 +7,9 @@ import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.ser
 // passa para a entrada (break even) só depois. Cada robô pode desligar uma, outra ou as duas.
 const TP1_R = 1;
 const TP1_PART = 0.15;
+// Grades de cripto em simultâneo: os pares andam juntos, por isso várias grades no
+// mesmo sentido são uma só aposta e uma subida leva-as todas de uma vez.
+const CRYPTO_MAX_GRADES = 2;
 
 // Ciclo de um robô: fecha o que bateu no stop/alvo, escolhe os melhores sinais e abre
 // entradas. Corre a pedido (botão) ou pelo workflow agendado, sempre com o registo em
@@ -185,10 +188,24 @@ export async function runRobotCycle(sdk, key) {
 
   const strict = tier.strict;
 
+  // O limite de cripto conta o portfólio inteiro (os dois robôs partilham o capital),
+  // não só o que este ciclo vai abrir.
+  const cryptoOpen = view.open.filter((p) => p.market === "cripto" && !closedIds.has(p.id)).length;
+  let cryptoSlots = Math.max(CRYPTO_MAX_GRADES - cryptoOpen, 0);
+  let cryptoSkipped = 0;
+
   // Cada grade é verificada antes de entrar: só sinais que passam o filtro ocupam
   // grades. Quando o filtro teve de ser alargado entra apenas o melhor, para não
   // encher as 15 grades com entradas fracas só porque há espaço.
-  const chosen = candidates.slice(0, strict.length ? slots : 1);
+  const chosen = candidates.slice(0, strict.length ? slots : 1).filter((signal) => {
+    if (signal.market !== "cripto") return true;
+    if (!cryptoSlots) {
+      cryptoSkipped += 1;
+      return false;
+    }
+    cryptoSlots -= 1;
+    return true;
+  });
   const created = [];
   let bridged = 0;
   let bridgeNote = null;
@@ -239,7 +256,10 @@ export async function runRobotCycle(sdk, key) {
       ? `${created.length} entrada(s) aberta(s) pelo ${robot.name}${
           strict.length ? "" : ` com o filtro alargado (${candidates[0].twelve}/12 · ${candidates[0].sniper}/20)`
         }.${closedNote}`
-      : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
+      : candidates.length && cryptoSkipped
+        ? `Cripto no limite de ${CRYPTO_MAX_GRADES} grades — nenhuma entrada nova.${closedNote}`
+        : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
+  const cryptoNote = cryptoSkipped && created.length ? ` ${cryptoSkipped} sinal(is) de cripto ficaram fora do limite.` : "";
   const bridgeMessage = bridged
     ? ` ${bridged} enviada(s) para o MT5.`
     : bridgeNote
@@ -252,7 +272,7 @@ export async function runRobotCycle(sdk, key) {
     scanned: scanned.length,
     evaluated: candidates.length,
     near: created.length ? null : near,
-    message: `${baseMessage}${bridgeMessage}`,
+    message: `${baseMessage}${cryptoNote}${bridgeMessage}`,
     positions: created,
   });
 }

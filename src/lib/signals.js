@@ -182,14 +182,17 @@ export function buildSignal(asset, tfs) {
     checks.filter((c) => c.verdict === "bear").length,
   );
 
+  // Cripto oscila muito mais: um stop a 0.8 ATR em 1h cai no primeiro recuo. O mínimo
+  // passa a 1.6 ATR e o lote encolhe sozinho, porque o risco continua a ser o mesmo.
+  const stopAtr = asset.market === "cripto" ? 1.6 : 0.8;
   let stopLoss = null;
   let takeProfit = null;
   if (direction === "long") {
-    stopLoss = Math.min(support ? support.price - atrValue * 0.2 : price - atrValue * 1.5, price - atrValue * 0.8);
+    stopLoss = Math.min(support ? support.price - atrValue * 0.2 : price - atrValue * 1.5, price - atrValue * stopAtr);
     const target = resistance && resistance.price > price + atrValue ? resistance.price : price + atrValue * 2.6;
     takeProfit = Math.max(target, price + (price - stopLoss) * 1.8);
   } else if (direction === "short") {
-    stopLoss = Math.max(resistance ? resistance.price + atrValue * 0.2 : price + atrValue * 1.5, price + atrValue * 0.8);
+    stopLoss = Math.max(resistance ? resistance.price + atrValue * 0.2 : price + atrValue * 1.5, price + atrValue * stopAtr);
     const target = support && support.price < price - atrValue ? support.price : price - atrValue * 2.6;
     takeProfit = Math.min(target, price - (stopLoss - price) * 1.8);
   }
