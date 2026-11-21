@@ -12,7 +12,7 @@ export const MT_DEFAULT_SETTINGS = {
   lot_mode: "risk",
   fixed_lot: 0.01,
   max_lot: 1,
-  max_positions: 4,
+  max_positions: 30,
   max_daily_loss_pct: 3,
   max_spread_points: 30,
   adjust_for_spread: true,
@@ -76,7 +76,7 @@ export async function queueSignalOrder(sdk, signal) {
   }
 
   const active = await sdk.entities.MtOrder.filter({ status: { $in: mtOpenStatuses() } });
-  if (active.length >= (current.max_positions ?? 4)) {
+  if (active.length >= (current.max_positions ?? 30)) {
     return { queued: false, reason: "Limite de posições abertas no MT5" };
   }
   if (active.some((order) => order.symbol === signal.symbol)) {

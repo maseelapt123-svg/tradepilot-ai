@@ -19,7 +19,7 @@ export default function MtRiskCard({ account, onSave, saving }) {
     lot_mode: account.lot_mode ?? "risk",
     fixed_lot: account.fixed_lot ?? 0.01,
     max_lot: account.max_lot ?? 1,
-    max_positions: account.max_positions ?? 4,
+    max_positions: account.max_positions ?? 30,
     max_daily_loss_pct: account.max_daily_loss_pct ?? 3,
     max_spread_points: account.max_spread_points ?? 30,
     adjust_for_spread: account.adjust_for_spread !== false,

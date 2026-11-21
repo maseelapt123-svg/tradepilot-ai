@@ -119,7 +119,7 @@
     },
     "max_positions": {
       "type": "number",
-      "default": 4
+      "default": 30
     },
     "max_daily_loss_pct": {
       "type": "number",

@@ -185,7 +185,10 @@ export async function runRobotCycle(sdk, key) {
 
   const strict = tier.strict;
 
-  const chosen = candidates.slice(0, slots);
+  // Cada grade é verificada antes de entrar: só sinais que passam o filtro ocupam
+  // grades. Quando o filtro teve de ser alargado entra apenas o melhor, para não
+  // encher as 15 grades com entradas fracas só porque há espaço.
+  const chosen = candidates.slice(0, strict.length ? slots : 1);
   const created = [];
   let bridged = 0;
   let bridgeNote = null;
