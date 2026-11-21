@@ -26,7 +26,7 @@ export const DEFAULT_ROBOTS = [
     name: "Robô 2",
     enabled: true,
     risk_per_trade: 0.5,
-    max_positions: 5,
+    max_positions: 15,
     min_confirmations: 9,
     use_ai_filter: false,
     partial_tp: true,

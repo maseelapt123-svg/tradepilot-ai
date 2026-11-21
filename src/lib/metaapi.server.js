@@ -294,23 +294,37 @@ export function adaptStops(order, spec, price) {
   let tp = Number(order.tp) || 0;
   let adjusted = false;
 
-  if (sl > 0) {
-    // Se o preço do broker já passou o stop do sinal, a ideia está invalidada.
-    if (long ? sl >= bid : sl <= ask) return { reason: "o preço do broker já passou do stop do sinal" };
+  // Distância de risco do sinal: do preço de entrada até ao stop. O sinal vem de
+  // outra fonte de cotações e tem alguns minutos, por isso o preço do broker pode
+  // já ter passado o stop ou o alvo. Nesse caso os níveis são reancorados ao preço
+  // atual com a mesma distância de risco e o mesmo R:R, em vez de recusar a ordem.
+  const hint = Number(order.entry_hint) || 0;
+  const rr = Number(order.rr) > 0 ? Number(order.rr) : 1.5;
+  const risk = Math.max(Math.abs((hint > 0 ? hint : sl || bid) - sl), minDistance);
+
+  const slPassed = sl <= 0 || (long ? sl >= bid : sl <= ask);
+  if (slPassed) {
+    sl = round(long ? bid - risk : ask + risk);
+    adjusted = true;
+  } else {
     const limit = long ? bid - minDistance : ask + minDistance;
     const next = round(long ? Math.min(sl, limit) : Math.max(sl, limit));
     if (next !== round(sl)) adjusted = true;
     sl = next;
   }
 
-  if (tp > 0) {
+  const tpPassed = tp <= 0 || (long ? tp <= ask : tp >= bid);
+  if (tpPassed) {
+    tp = round(long ? ask + risk * rr : bid - risk * rr);
+    adjusted = true;
+  } else {
     const limit = long ? ask + minDistance : bid - minDistance;
     const next = round(long ? Math.max(tp, limit) : Math.min(tp, limit));
     if (next !== round(tp)) adjusted = true;
     tp = next;
   }
 
-  return { sl: sl > 0 ? sl : null, tp: tp > 0 ? tp : null, adjusted };
+  return { sl, tp, adjusted };
 }
 
 /**
