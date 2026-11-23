@@ -34,6 +34,8 @@ export default function RedAnalysisDialog({ position, onClose }) {
     onSuccess: (result) => {
       setApplied(result);
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      // O robô mudou: os diagnósticos seguintes têm de ler a configuração nova.
+      queryClient.invalidateQueries({ queryKey: ["red-analysis"] });
       toast.success(`${result.robot} atualizado`);
     },
     onError: (error) => toast.error(error?.message ?? "Não foi possível aplicar"),

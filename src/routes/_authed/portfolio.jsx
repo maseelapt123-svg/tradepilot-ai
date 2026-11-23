@@ -173,7 +173,9 @@ function PortfolioScreen() {
         </div>
       </section>
 
-      <RedAnalysisDialog position={analyzing} onClose={() => setAnalyzing(null)} />
+      {analyzing ? (
+        <RedAnalysisDialog key={analyzing.id} position={analyzing} onClose={() => setAnalyzing(null)} />
+      ) : null}
     </div>
   );
 }
