@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import PositionRow from "@/components/portfolio/PositionRow";
+import RedAnalysisDialog from "@/components/portfolio/RedAnalysisDialog";
 import RobotSummaryCard from "@/components/portfolio/RobotSummaryCard";
 import PerformanceSummary from "@/components/portfolio/PerformanceSummary";
 import { getPortfolio, closePositionFn, resetAccountFn } from "@/lib/server-fns";
@@ -26,6 +27,7 @@ const FILTERS = [
 function PortfolioScreen() {
   const [filter, setFilter] = useState("all");
   const [resetOpen, setResetOpen] = useState(false);
+  const [analyzing, setAnalyzing] = useState(null);
   const queryClient = useQueryClient();
 
   const query = useQuery({ queryKey: ["portfolio"], queryFn: () => getPortfolio() });
@@ -162,12 +164,16 @@ function PortfolioScreen() {
         </div>
         <div className="mt-1 divide-y divide-border/60 rounded-2xl border border-border bg-card/40 px-3">
           {closed.length ? (
-            closed.map((position) => <PositionRow key={position.id} position={position} />)
+            closed.map((position) => (
+              <PositionRow key={position.id} position={position} onAnalyze={setAnalyzing} />
+            ))
           ) : (
             <p className="py-5 text-center font-mono text-[10.5px] text-muted-foreground">Ainda sem trades fechados.</p>
           )}
         </div>
       </section>
+
+      <RedAnalysisDialog position={analyzing} onClose={() => setAnalyzing(null)} />
     </div>
   );
 }

@@ -937,6 +937,103 @@ const RULES = [
     if (rsi[i - 1] > 70 && rsi[i] <= 70 && closes[i] < opens[i]) return "short";
     return null;
   },
+  // 51 · Order block mitigado (o bloco volta a ser testado após deslocamento forte)
+  (ctx, i) => {
+    const { candles, atrValues } = ctx;
+    const atr = atrValues[i] || 0;
+    if (!(atr > 0)) return null;
+    for (let j = i - 3; j >= Math.max(2, i - 10); j -= 1) {
+      const a = candles[j];
+      const b = candles[j + 1];
+      if (a.c < a.o && b.c > a.h && b.c - a.h > atr * 0.5 && candles[i].l <= a.h && candles[i].c > a.h) return "long";
+      if (a.c > a.o && b.c < a.l && a.l - b.c > atr * 0.5 && candles[i].h >= a.l && candles[i].c < a.l) return "short";
+    }
+    return null;
+  },
+  // 52 · Varrimento do máximo/mínimo do dia anterior
+  (ctx, i) => {
+    const { candles, prevDayHigh, prevDayLow } = ctx;
+    const c = candles[i];
+    if (prevDayLow[i] > 0 && c.l < prevDayLow[i] && c.c > prevDayLow[i]) return "long";
+    if (prevDayHigh[i] > 0 && c.h > prevDayHigh[i] && c.c < prevDayHigh[i]) return "short";
+    return null;
+  },
+  // 53 · Rompimento de range com reteste
+  (ctx, i) => {
+    const { closes, highs, lows, atrValues } = ctx;
+    const atr = atrValues[i] || 0;
+    if (!(atr > 0)) return null;
+    const hi = rollingExtreme(highs, i - 4, 12, true);
+    const lo = rollingExtreme(lows, i - 4, 12, false);
+    if (!(hi > 0 && lo > 0)) return null;
+    for (let j = i - 3; j < i; j += 1) {
+      if (closes[j] > hi && lows[i] <= hi + atr * 0.2 && closes[i] > hi) return "long";
+      if (closes[j] < lo && highs[i] >= lo - atr * 0.2 && closes[i] < lo) return "short";
+    }
+    return null;
+  },
+  // 54 · Compressão das médias seguida de expansão alinhada
+  (ctx, i) => {
+    const { e9, e21, e50, closes, atrValues } = ctx;
+    const atr = atrValues[i] || 0;
+    if (!(atr > 0)) return null;
+    const now = Math.abs(e9[i] - e50[i]);
+    const before = Math.abs(e9[i - 5] - e50[i - 5]);
+    if (!Number.isFinite(now) || !Number.isFinite(before)) return null;
+    if (before > atr * 0.35 || now < atr * 0.6) return null;
+    if (e9[i] > e21[i] && e21[i] > e50[i] && closes[i] > e9[i]) return "long";
+    if (e9[i] < e21[i] && e21[i] < e50[i] && closes[i] < e9[i]) return "short";
+    return null;
+  },
+  // 55 · RSI 2 (Connors): exaustão de curto prazo a favor da EMA50
+  (ctx, i) => {
+    const { closes, e50 } = ctx;
+    let gain = 0;
+    let loss = 0;
+    for (let j = i - 4; j <= i; j += 1) {
+      const diff = closes[j] - closes[j - 1];
+      if (diff > 0) gain += diff;
+      else loss -= diff;
+    }
+    const value = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+    if (value < 10 && closes[i] > closes[i - 1] && closes[i] > e50[i]) return "long";
+    if (value > 90 && closes[i] < closes[i - 1] && closes[i] < e50[i]) return "short";
+    return null;
+  },
+  // 56 · Marubozu de continuidade
+  (ctx, i) => {
+    const { candles, atrValues, e50, e200 } = ctx;
+    const c = candles[i];
+    const atr = atrValues[i] || 0;
+    const range = c.h - c.l;
+    const body = Math.abs(c.c - c.o);
+    if (!(atr > 0) || !(range > 0)) return null;
+    if (body < atr * 1.2 || body < range * 0.75) return null;
+    if (c.c > c.o && c.c > c.h - range * 0.15 && e50[i] > e200[i]) return "long";
+    if (c.c < c.o && c.c < c.l + range * 0.15 && e50[i] < e200[i]) return "short";
+    return null;
+  },
+  // 57 · Tendência com volatilidade a expandir
+  (ctx, i) => {
+    const { closes, e50, e200, atrValues, adx } = ctx;
+    const atr = atrValues[i] || 0;
+    if (!(atr > 0) || !(adx[i] > 22) || !(atrValues[i] > atrValues[i - 5] * 1.15)) return null;
+    if (e50[i] > e200[i] && closes[i] > closes[i - 3] && closes[i] > e50[i]) return "long";
+    if (e50[i] < e200[i] && closes[i] < closes[i - 3] && closes[i] < e50[i]) return "short";
+    return null;
+  },
+  // 58 · Gap de abertura com continuação
+  (ctx, i) => {
+    const { candles, atrValues } = ctx;
+    const prev = candles[i - 1];
+    const c = candles[i];
+    const atr = atrValues[i] || 0;
+    if (!(atr > 0)) return null;
+    const gap = c.o - prev.c;
+    if (gap > atr * 0.4 && c.c > c.o && c.c > prev.h) return "long";
+    if (gap < -atr * 0.4 && c.c < c.o && c.c < prev.l) return "short";
+    return null;
+  },
 ];
 
 export function signalFor(number, ctx, index) {

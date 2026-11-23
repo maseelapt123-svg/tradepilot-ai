@@ -152,12 +152,16 @@ export async function runRobotCycle(sdk, key) {
       .sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
 
   const minC = robot.min_confirmations ?? 9;
+  // Acerto: uma entrada contra o viés diário tem muito menos probabilidade de vingar.
+  const aligned = (signal) =>
+    signal.direction === "long" ? signal.structure?.daily === "up" : signal.structure?.daily === "down";
   const pick = (signals) => {
     const strict = signals
       .filter((signal) => signal.twelve >= minC && signal.sniper >= 12)
+      .filter(aligned)
       .filter((signal) => !robot.remove_negatives || (signal.rr >= 1.5 && signal.sniper >= 13));
     // Alinhar todas as confirmações no mesmo instante é raro: quando nada chega ao limite
-    // o robô segue o melhor sinal disponível em vez de ficar parado.
+    // o robô segue os melhores sinais disponíveis em vez de ficar parado.
     const fallback = signals.filter((signal) => signal.twelve >= Math.max(minC - 2, 6) && signal.sniper >= 10);
     return { strict, chosen: strict.length ? strict : fallback };
   };
@@ -197,7 +201,7 @@ export async function runRobotCycle(sdk, key) {
   // Cada grade é verificada antes de entrar: só sinais que passam o filtro ocupam
   // grades. Quando o filtro teve de ser alargado entra apenas o melhor, para não
   // encher as 15 grades com entradas fracas só porque há espaço.
-  const chosen = candidates.slice(0, strict.length ? slots : 1).filter((signal) => {
+  const chosen = candidates.slice(0, strict.length ? slots : Math.min(slots, 2)).filter((signal) => {
     if (signal.market !== "cripto") return true;
     if (!cryptoSlots) {
       cryptoSkipped += 1;

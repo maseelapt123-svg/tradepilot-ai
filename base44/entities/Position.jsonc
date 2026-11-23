@@ -90,6 +90,12 @@
     },
     "closed_reason": {
       "type": "string"
+    },
+    "red_cause": {
+      "type": "string"
+    },
+    "fix_applied": {
+      "type": "string"
     }
   },
   "required": [

@@ -1,9 +1,9 @@
-import { X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
 import { fmtMoney, fmtPrice, fmtSigned } from "@/lib/format";
 
 const ROBOT_LABELS = { robo1: "Robô 1", robo2: "Robô 2", manual: "Manual" };
 
-export default function PositionRow({ position, onClose, closing }) {
+export default function PositionRow({ position, onClose, closing, onAnalyze }) {
   const isOpen = position.status === "open";
   const pnl = isOpen ? position.live_pnl : position.pnl ?? 0;
   const pct = isOpen ? position.live_pct : position.pnl_pct ?? 0;
@@ -49,6 +49,20 @@ export default function PositionRow({ position, onClose, closing }) {
           aria-label="Fechar posição"
         >
           <X className="h-3 w-3" strokeWidth={2} />
+        </button>
+      ) : null}
+
+      {!isOpen && pnl < 0 && onAnalyze ? (
+        <button
+          onClick={() => onAnalyze(position)}
+          className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border transition-colors ${
+            position.fix_applied
+              ? "border-up/40 text-up"
+              : "border-border text-muted-foreground hover:border-primary/40 hover:text-primary"
+          }`}
+          aria-label={position.fix_applied ? "Correção aplicada" : "Porque deu red"}
+        >
+          <Sparkles className="h-3 w-3" strokeWidth={2} />
         </button>
       ) : null}
     </div>

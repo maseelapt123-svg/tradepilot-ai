@@ -156,6 +156,55 @@ export const STRATEGIES = [
     "breakout",
   ),
   S(50, "RSI Extremos", "O RSI sai de 30 ou de 70 com a vela a fechar a favor.", "reversal"),
+
+  S(
+    51,
+    "SMC · Order Block Mitigado",
+    "O order block original já foi tocado e o preço volta a ele depois de um deslocamento forte, fechando na direção do impulso.",
+    "smc",
+  ),
+  S(
+    52,
+    "SMC · Varrimento do Dia Anterior",
+    "O preço fura o máximo ou o mínimo do dia anterior e fecha de volta para dentro — stop hunt sobre liquidez diária.",
+    "smc",
+  ),
+  S(
+    53,
+    "Rompimento de Range com Reteste",
+    "Rompe um range de 12 velas e volta a testar o topo ou o fundo do range antes de continuar.",
+    "breakout",
+  ),
+  S(
+    54,
+    "Compressão de Médias",
+    "As EMA 9, 21 e 50 comprimem-se e voltam a abrir alinhadas na mesma direção, com o preço a acompanhar.",
+    "trend",
+  ),
+  S(
+    55,
+    "RSI 2 (Connors)",
+    "RSI de 2 períodos em exaustão (abaixo de 10 ou acima de 90) a favor da EMA50 — compra em recuo de tendência.",
+    "reversal",
+  ),
+  S(
+    56,
+    "Marubozu de Continuidade",
+    "Vela de corpo grande (mais de 1,2 ATR) e quase sem pavios, a favor da tendência de fundo.",
+    "candles",
+  ),
+  S(
+    57,
+    "Tendência com Volatilidade",
+    "ADX acima de 22 com o ATR a expandir e o preço do lado certo da EMA50 — continuação de impulso.",
+    "combos",
+  ),
+  S(
+    58,
+    "Gap de Abertura",
+    "Abertura com gap superior a 0,4 ATR e fecho na direção do gap, fora do range da vela anterior.",
+    "breakout",
+  ),
 ];
 
 export const STRATEGY_COUNT = STRATEGIES.length;
