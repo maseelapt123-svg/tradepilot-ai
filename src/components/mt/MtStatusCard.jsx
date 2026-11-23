@@ -3,6 +3,10 @@ import { fmtDate, fmtMoney, fmtTime } from "@/lib/format";
 
 export default function MtStatusCard({ account, stats, live, onSave, saving }) {
   const connected = Boolean(account.account_login);
+  // A ponte recusa entradas novas quando a perda do dia passa do limite definido.
+  const lossLimitPct = account.max_daily_loss_pct ?? 3;
+  const dayStart = account.day_start_balance ?? account.balance;
+  const lossBlocked = Boolean(dayStart && account.equity && account.equity <= dayStart * (1 - lossLimitPct / 100));
   const badge = !account.enabled
     ? "border-border bg-secondary/60 text-muted-foreground"
     : live
@@ -37,6 +41,13 @@ export default function MtStatusCard({ account, stats, live, onSave, saving }) {
           : "sem contacto — instala o EA para ligar a conta"}
         {stats.waitingSpread ? ` · ${stats.waitingSpread} à espera de spread` : ""}
       </p>
+
+      {lossBlocked ? (
+        <p className="mt-2 rounded-xl border border-down/30 bg-down/10 px-2.5 py-2 font-mono text-[9px] leading-relaxed text-down">
+          Perda diária de {lossLimitPct}% atingida ({fmtMoney(dayStart)} → {fmtMoney(account.equity)}): nenhuma
+          entrada nova segue para o MT5 até ao próximo dia. Ajusta o limite em «Lotes e risco».
+        </p>
+      ) : null}
 
       <div className="mt-3 space-y-2.5 border-t border-border/60 pt-3">
         <ToggleRow

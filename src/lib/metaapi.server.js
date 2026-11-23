@@ -10,7 +10,9 @@ import { trustedSymbols } from "@/lib/trusted-pairs";
  */
 
 const PROVISIONING = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai";
-const MAX_ORDERS_PER_RUN = 4;
+// Todas as ordens em fila são enviadas de cada vez: com um limite baixo as entradas
+// mais antigas ficavam pendentes até expirarem e nunca chegavam ao MT5.
+const MAX_ORDERS_PER_RUN = 20;
 
 export function metaApiReady() {
   return Boolean(secrets.get("METAAPI_TOKEN"));
@@ -277,7 +279,7 @@ function priceDigits(spec) {
  * o mínimo necessário e arredondado aos dígitos do broker.
  * Devolve { sl, tp, adjusted } ou { reason }.
  */
-export function adaptStops(order, spec, price) {
+export function adaptStops(order, spec, price, widen = 1) {
   const bid = Number(price?.bid);
   const ask = Number(price?.ask);
   if (!(bid > 0) || !(ask > 0)) return { reason: "o broker não devolveu preço atual" };
@@ -287,7 +289,7 @@ export function adaptStops(order, spec, price) {
   const point = Number(spec?.tickSize) > 0 ? Number(spec.tickSize) : 10 ** -digits;
   const level = Math.max(Number(spec?.stopsLevel) || 0, Number(spec?.freezeLevel) || 0);
   // Sem stopsLevel no símbolo fica um pip de folga: stops colados ao preço são recusados.
-  const minDistance = (level > 0 ? level * 1.2 : 10) * point;
+  const minDistance = (level > 0 ? level * 1.2 : 10) * point * widen;
   const round = (value) => Number(value.toFixed(digits));
 
   let sl = Number(order.sl) || 0;
@@ -436,10 +438,10 @@ export async function dispatchCloudOrders(sdk, account) {
       }
 
       const spec = await readSymbolSpecification(region, accountId, brokerSymbol);
-      const price = await readSymbolPrice(region, accountId, brokerSymbol);
+      let price = await readSymbolPrice(region, accountId, brokerSymbol);
       // O stop e o alvo vêm do sinal; o broker só aceita os que respeitam o stopsLevel
       // e os dígitos do par, por isso são encaixados no preço real antes de enviar.
-      const stops = adaptStops(order, spec, price);
+      let stops = adaptStops(order, spec, price);
       if (stops.reason) {
         await sdk.entities.MtOrder.update(order.id, {
           status: "rejected",
@@ -452,15 +454,38 @@ export async function dispatchCloudOrders(sdk, account) {
       const indexLike = getMarket(order.symbol)?.market === "indices";
       const winRate = trusted.get(order.symbol) ?? null;
       // O lote sai do stop já adaptado, senão o risco real ficava diferente do calculado.
-      const sized = volumeFor(
-        { ...account, equity },
-        { ...order, sl: stops.sl },
-        spec,
-        price,
-        indexLike,
-        Boolean(winRate),
-      );
-      const volume = sized.volume;
+      const sizeFor = (adapted, reference) =>
+        volumeFor(
+          { ...account, equity },
+          { ...order, sl: adapted.sl },
+          spec,
+          reference,
+          indexLike,
+          Boolean(winRate),
+        );
+      const tradeFor = (adapted, volume) => {
+        const trade = {
+          actionType: order.side === "long" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
+          symbol: brokerSymbol,
+          volume,
+          stopLoss: adapted.sl ?? undefined,
+          takeProfit: adapted.tp ?? undefined,
+          comment: String(order.strategy ?? "Meridian").slice(0, 26),
+          magic: Number(account.magic) || 730045,
+          slippage: Number(account.deviation_points) || 20,
+        };
+        // A MT4 recusa o clientId; a posição é depois casada pelo ticket devolvido.
+        if (!mt4) trade.clientId = order.id;
+        return trade;
+      };
+      const acceptedOf = (value) => {
+        // MT5 devolve TRADE_RETCODE_DONE; a MT4 devolve ERR_NO_ERROR.
+        const code = String(value?.stringCode ?? "");
+        return code.includes("DONE") || code === "ERR_NO_ERROR" || Boolean(value?.orderId);
+      };
+
+      let sized = sizeFor(stops, price);
+      let volume = sized.volume;
       if (!volume) {
         await sdk.entities.MtOrder.update(order.id, {
           status: "rejected",
@@ -470,24 +495,27 @@ export async function dispatchCloudOrders(sdk, account) {
         continue;
       }
 
-      const trade = {
-        actionType: order.side === "long" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
-        symbol: brokerSymbol,
-        volume,
-        stopLoss: stops.sl ?? undefined,
-        takeProfit: stops.tp ?? undefined,
-        comment: String(order.strategy ?? "Meridian").slice(0, 26),
-        magic: Number(account.magic) || 730045,
-        slippage: Number(account.deviation_points) || 20,
-      };
-      // A MT4 recusa o clientId; a posição é depois casada pelo ticket devolvido.
-      if (!mt4) trade.clientId = order.id;
+      let result = await sendTrade(region, accountId, tradeFor(stops, volume));
+      let accepted = acceptedOf(result);
 
-      const result = await sendTrade(region, accountId, trade);
-
-      // MT5 devolve TRADE_RETCODE_DONE; a MT4 devolve ERR_NO_ERROR.
-      const code = String(result?.stringCode ?? "");
-      const accepted = code.includes("DONE") || code === "ERR_NO_ERROR" || Boolean(result?.orderId);
+      // O preço mexe entre a leitura e a execução e o broker recusa os níveis. Nesse
+      // caso os stops são refeitos com a cotação atual e mais folga, e tenta-se outra vez.
+      if (!accepted && /stop/i.test(String(result?.message ?? ""))) {
+        const fresh = await readSymbolPrice(region, accountId, brokerSymbol).catch(() => price);
+        const wider = adaptStops(order, spec, fresh, 3);
+        const second = wider.reason ? { reason: wider.reason } : sizeFor(wider, fresh);
+        if (!second.reason && second.volume) {
+          const retry = await sendTrade(region, accountId, tradeFor(wider, second.volume));
+          if (acceptedOf(retry)) {
+            result = retry;
+            accepted = true;
+            stops = wider;
+            price = fresh;
+            sized = second;
+            volume = second.volume;
+          }
+        }
+      }
 
       if (!accepted) {
         await sdk.entities.MtOrder.update(order.id, {
