@@ -58,6 +58,12 @@
         "type": "string"
       }
     },
+    "avoid_pairs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "setup": {
       "type": "string"
     },

@@ -2,6 +2,7 @@ import { MARKETS } from "@/lib/markets";
 import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
 import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.server";
+import { trustedFromRows } from "@/lib/trusted-pairs";
 
 // Gestão de saídas: a 1R fecha 15% da posição (TP1) e o resto continua a correr; o stop
 // passa para a entrada (break even) só depois. Cada robô pode desligar uma, outra ou as duas.
@@ -34,6 +35,8 @@ export async function runRobotCycle(sdk, key) {
   if (!robot?.enabled) return finish({ opened: 0, evaluated: 0, message: "Robô desligado" });
 
   const view = await loadPortfolioView(sdk);
+  // Pares com acerto acima de 65% no histórico: entram com o risco reforçado.
+  const trusted = trustedFromRows(view.closed);
 
   // Saídas: stop e alvo de cada posição do robô são vigiados a cada ciclo. Sem isto as
   // entradas antigas nunca fecham, o par fica ocupado e o robô deixa de abrir posições.
@@ -124,15 +127,24 @@ export async function runRobotCycle(sdk, key) {
   if (!slots) return finish({ opened: 0, evaluated: 0, message: `Limite de posições atingido.${closedNote}` });
 
   const chosenPairs = robot.pairs ?? [];
+  // Pares que a aprendizagem automática pôs de fora por perderem de forma consistente.
+  const avoid = new Set(robot.avoid_pairs ?? []);
   const universe =
     robot.key === "robo1"
       ? chosenPairs.length
         ? MARKETS.filter((asset) => chosenPairs.includes(asset.symbol))
         : MARKETS
       : MARKETS.filter((asset) => chosenPairs.includes(asset.symbol));
+  const tradable = universe.filter((asset) => !avoid.has(asset.symbol));
 
-  if (!universe.length) {
-    return finish({ opened: 0, evaluated: 0, message: "Sem pares atribuídos — escolhe pares em «Vários pares»." });
+  if (!tradable.length) {
+    return finish({
+      opened: 0,
+      evaluated: 0,
+      message: universe.length
+        ? `Todos os pares estão de fora pela aprendizagem (${[...avoid].join(", ")}).`
+        : "Sem pares atribuídos — escolhe pares em «Vários pares».",
+    });
   }
 
   // Timeframe de entrada: o escolhido no robô; em «auto» segue o setup aplicado pelo
@@ -155,6 +167,12 @@ export async function runRobotCycle(sdk, key) {
   // Acerto: uma entrada contra o viés diário tem muito menos probabilidade de vingar.
   const aligned = (signal) =>
     signal.direction === "long" ? signal.structure?.daily === "up" : signal.structure?.daily === "down";
+  // A estratégia com melhor histórico (aprendida todos os dias) tem prioridade entre os
+  // sinais que já passam o filtro: as confirmações mínimas nunca são postas em causa.
+  const preferSetup = (list) => {
+    const best = robot.setup ? list.filter((signal) => signal.strategy === robot.setup) : [];
+    return best.length ? best : list;
+  };
   const pick = (signals) => {
     const strict = signals
       .filter((signal) => signal.twelve >= minC && signal.sniper >= 12)
@@ -163,24 +181,27 @@ export async function runRobotCycle(sdk, key) {
     // Alinhar todas as confirmações no mesmo instante é raro: quando nada chega ao limite
     // o robô segue os melhores sinais disponíveis em vez de ficar parado.
     const fallback = signals.filter((signal) => signal.twelve >= Math.max(minC - 2, 6) && signal.sniper >= 10);
-    return { strict, chosen: strict.length ? strict : fallback };
+    const chosenStrict = preferSetup(strict);
+    return { strict: chosenStrict, chosen: chosenStrict.length ? chosenStrict : preferSetup(fallback) };
   };
 
   const openSymbols = new Set(view.open.filter((p) => !closedIds.has(p.id)).map((p) => p.symbol));
   const free = (signals) => signals.filter((signal) => !openSymbols.has(signal.symbol));
 
-  let scanned = universe;
-  let scored = collect(await scan(universe));
+  let scanned = tradable;
+  let scored = collect(await scan(tradable));
   let tier = pick(scored);
   let candidates = free(tier.chosen);
 
   // Os pares do setup são uma preferência: sem par livre com sinal, o robô vai ao resto do mercado.
-  const rest = MARKETS.filter((asset) => !universe.some((item) => item.symbol === asset.symbol));
+  const rest = MARKETS.filter(
+    (asset) => !tradable.some((item) => item.symbol === asset.symbol) && !avoid.has(asset.symbol),
+  );
   if (!candidates.length && rest.length) {
     const extra = collect(await scan(rest));
     if (extra.length) {
       scored = [...scored, ...extra].sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
-      scanned = [...universe, ...rest];
+      scanned = [...tradable, ...rest];
       tier = pick(scored);
       candidates = free(tier.chosen);
     }
@@ -212,14 +233,18 @@ export async function runRobotCycle(sdk, key) {
   });
   const created = [];
   let bridged = 0;
+  let trustedOpened = 0;
   let bridgeNote = null;
   for (const signal of chosen) {
+    const strong = trusted.has(signal.symbol);
     const size = sizeByRisk(
       view.stats.equity,
       robot.risk_per_trade ?? 1,
       signal.entry ?? signal.price,
       signal.stop_loss ?? signal.price * 0.99,
+      strong,
     );
+    if (strong) trustedOpened += 1;
     const position = await sdk.entities.Position.create({
       symbol: signal.symbol,
       name: signal.name,
@@ -259,7 +284,7 @@ export async function runRobotCycle(sdk, key) {
     created.length > 0
       ? `${created.length} entrada(s) aberta(s) pelo ${robot.name}${
           strict.length ? "" : ` com o filtro alargado (${candidates[0].twelve}/12 · ${candidates[0].sniper}/20)`
-        }.${closedNote}`
+        }.${closedNote}${trustedOpened ? ` ${trustedOpened} em par(es) acima de 65% de acerto.` : ""}`
       : candidates.length && cryptoSkipped
         ? `Cripto no limite de ${CRYPTO_MAX_GRADES} grades — nenhuma entrada nova.${closedNote}`
         : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;

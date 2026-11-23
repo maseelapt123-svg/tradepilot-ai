@@ -1,6 +1,7 @@
 import { secrets } from "base44:runtime";
 import { loadMtAccount } from "@/lib/mt-bridge.server";
 import { getMarket } from "@/lib/markets";
+import { trustedSymbols } from "@/lib/trusted-pairs";
 
 /**
  * Ponte MetaTrader através da MetaAPI (metaapi.cloud).
@@ -248,38 +249,6 @@ const MAX_RISK_PCT = 2;
 // Índices: o lote mínimo do broker costuma ficar acima dos 2% em contas pequenas,
 // por isso aí o mínimo é aceite — mas nunca acima deste teto.
 const INDEX_MAX_RISK_PCT = 4;
-// Pares com acerto comprovado: acima de 65% o lote mínimo do broker entra mesmo que
-// passe o teto de risco (com um mínimo de histórico para a percentagem valer).
-const HIGH_WIN_RATE = 65;
-const MIN_TRADES_FOR_TRUST = 6;
-
-/**
- * Acerto por par no histórico de posições fechadas. Só entram pares com amostra
- * suficiente; devolve Map(símbolo → acerto em %).
- */
-async function trustedSymbols(sdk, userId) {
-  const page = await sdk.entities.Position.filter(
-    { status: "closed", created_by_id: userId },
-    { sort: "-closed_at", limit: 400 },
-  );
-  const rows = Array.isArray(page) ? page : (page.items ?? []);
-  const tally = new Map();
-  for (const row of rows) {
-    if (!row.symbol || !Number.isFinite(Number(row.pnl))) continue;
-    const item = tally.get(row.symbol) ?? { trades: 0, wins: 0 };
-    item.trades += 1;
-    if (Number(row.pnl) > 0) item.wins += 1;
-    tally.set(row.symbol, item);
-  }
-
-  const trusted = new Map();
-  for (const [symbol, item] of tally) {
-    const rate = (item.wins / item.trades) * 100;
-    if (item.trades >= MIN_TRADES_FOR_TRUST && rate > HIGH_WIN_RATE) trusted.set(symbol, Math.round(rate));
-  }
-  return trusted;
-}
-
 /** Arredonda sempre para baixo, ao passo do broker: nunca subir o lote. */
 function stepDown(value, spec) {
   const step = Number(spec?.volumeStep) || 0.01;

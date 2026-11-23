@@ -1,0 +1,45 @@
+{
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 4 * * *",
+      "one_time_date": null,
+      "timezone": "Europe/Lisbon",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "name": "Aprendizagem Di\u00e1ria",
+  "description": "Todos os dias \u00e0s 04:00 analisa os trades fechados dos rob\u00f4s e aplica o que aprendeu nos pares, nas entradas, no risco e nas estrat\u00e9gias.",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "aprendizagem_diaria",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "learn": {
+          "call": "invoke_server_route",
+          "with": {
+            "path": "/api/robots/learn",
+            "method": "POST"
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Aprender com o hist\u00f3rico",
+            "description": "Ajusta pares, confirma\u00e7\u00f5es, risco e estrat\u00e9gia dos rob\u00f4s"
+          }
+        }
+      }
+    ]
+  }
+}

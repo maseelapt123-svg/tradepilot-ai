@@ -6,6 +6,11 @@ export const STARTING_BALANCE = 10000;
 // mesmo que a configuração do robô ou o formulário peçam mais.
 export const MAX_RISK_PCT = 2;
 
+// Pares com acerto acima de 65%: a exceção ao teto também vale na simulação — o
+// tamanho sobe para 1,5× o risco do robô, com um máximo absoluto de 4%.
+export const TRUSTED_RISK_BOOST = 1.5;
+export const TRUSTED_MAX_RISK_PCT = 4;
+
 export const DEFAULT_ROBOTS = [
   {
     key: "robo1",
@@ -150,8 +155,11 @@ export async function loadPortfolioView(sdk) {
   return buildPortfolioView(portfolio, positions, quoteMap);
 }
 
-export function sizeByRisk(equity, riskPercent, price, stopLoss) {
-  const pct = Math.min(Math.max(Number(riskPercent) || 0, 0.1), MAX_RISK_PCT);
+export function sizeByRisk(equity, riskPercent, price, stopLoss, trusted = false) {
+  const base = Math.max(Number(riskPercent) || 0, 0.1);
+  const pct = trusted
+    ? Math.min(base * TRUSTED_RISK_BOOST, TRUSTED_MAX_RISK_PCT)
+    : Math.min(base, MAX_RISK_PCT);
   const riskAmount = (equity * pct) / 100;
   const distance = Math.abs(price - stopLoss);
   if (!distance) return 1;

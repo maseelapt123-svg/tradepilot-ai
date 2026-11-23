@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import RobotConfigCard from "@/components/robots/RobotConfigCard";
 import ScanPanel from "@/components/robots/ScanPanel";
 import EntryHistory from "@/components/robots/EntryHistory";
+import LearnCard from "@/components/robots/LearnCard";
 import { getPortfolio } from "@/lib/server-fns";
 import { STRATEGY_COUNT } from "@/lib/strategies";
 
@@ -41,6 +42,8 @@ function RobotsScreen() {
           ))}
         </div>
       )}
+
+      <LearnCard />
 
       <EntryHistory
         positions={[...(query.data?.open ?? []), ...(query.data?.closed ?? [])]}
