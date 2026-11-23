@@ -120,6 +120,68 @@ function learnRobot(robot, rows) {
     changes.push(`Estratégia base: ${best[0]} (${Math.round(best[1].rate)}% em ${best[1].trades})`);
   }
 
+  // Padrões de velas: cada padrão presente nas entradas fechadas conta para o acerto.
+  const withPatterns = rows.filter((row) => Array.isArray(row.patterns) && row.patterns.length);
+  if (withPatterns.length >= 5) {
+    const byPattern = new Map();
+    for (const row of withPatterns) {
+      const tradePnl = Number(row.pnl) || 0;
+      for (const label of row.patterns) {
+        const item = byPattern.get(label) ?? { trades: 0, wins: 0, pnl: 0 };
+        item.trades += 1;
+        if (tradePnl > 0) item.wins += 1;
+        item.pnl += tradePnl;
+        byPattern.set(label, item);
+      }
+    }
+    const ranked = [...byPattern]
+      .map(([label, item]) => ({ label, ...item, rate: (item.wins / item.trades) * 100 }))
+      .filter((item) => item.trades >= 5);
+    const good = ranked
+      .filter((item) => item.rate >= 60 && item.pnl > 0)
+      .sort((a, b) => b.pnl - a.pnl)
+      .slice(0, 8)
+      .map((item) => item.label);
+    const bad = ranked
+      .filter((item) => item.rate < 40 && item.pnl < 0)
+      .sort((a, b) => a.pnl - b.pnl)
+      .slice(0, 10)
+      .map((item) => item.label);
+
+    if (JSON.stringify(good) !== JSON.stringify(robot.prefer_patterns ?? [])) {
+      patch.prefer_patterns = good;
+      if (good.length) changes.push(`Padrões a favor: ${good.slice(0, 3).join(", ")}`);
+    }
+    if (JSON.stringify(bad) !== JSON.stringify(robot.avoid_patterns ?? [])) {
+      patch.avoid_patterns = bad;
+      if (bad.length) changes.push(`Padrões a evitar: ${bad.slice(0, 3).join(", ")}`);
+    }
+  }
+
+  // Movimento: em que faixa de Sniper é que as entradas realmente ganham.
+  const withSniper = rows.filter((row) => Number.isFinite(Number(row.sniper)));
+  if (withSniper.length >= 10) {
+    const bands = [
+      [8, 12],
+      [12, 14],
+      [14, 16],
+      [16, 21],
+    ];
+    let bestBand = null;
+    for (const [from, to] of bands) {
+      const inBand = withSniper.filter((row) => Number(row.sniper) >= from && Number(row.sniper) < to);
+      if (inBand.length < 5) continue;
+      const expectancy = inBand.reduce((sum, row) => sum + (Number(row.pnl) || 0), 0) / inBand.length;
+      if (!bestBand || expectancy > bestBand.expectancy) bestBand = { from, to, expectancy };
+    }
+    const current = robot.min_sniper ?? 12;
+    const next = bestBand ? Math.min(Math.max(bestBand.from, 8), 16) : current;
+    if (next !== current) {
+      patch.min_sniper = next;
+      changes.push(`Sniper mínimo ${current} → ${next} (melhor faixa ${bestBand.from}-${bestBand.to})`);
+    }
+  }
+
   return { patch, changes, rate, trades: rows.length };
 }
 

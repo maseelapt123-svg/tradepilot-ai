@@ -164,6 +164,12 @@ export async function runRobotCycle(sdk, key) {
       .sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
 
   const minC = robot.min_confirmations ?? 9;
+  // Força mínima do movimento, aprendida com o histórico de cada robô.
+  const minSniper = robot.min_sniper ?? 12;
+  // Padrões de velas: os que dão greens entram primeiro, os que dão reds ficam de fora.
+  const preferPatterns = new Set(robot.prefer_patterns ?? []);
+  const avoidPatterns = new Set(robot.avoid_patterns ?? []);
+  const labelsOf = (signal) => (signal.patterns ?? []).map((pattern) => pattern.label);
   // Acerto: uma entrada contra o viés diário tem muito menos probabilidade de vingar.
   const aligned = (signal) =>
     signal.direction === "long" ? signal.structure?.daily === "up" : signal.structure?.daily === "down";
@@ -173,16 +179,29 @@ export async function runRobotCycle(sdk, key) {
     const best = robot.setup ? list.filter((signal) => signal.strategy === robot.setup) : [];
     return best.length ? best : list;
   };
+  const dropWeak = (list) => {
+    if (!avoidPatterns.size) return list;
+    const ok = list.filter((signal) => !labelsOf(signal).some((label) => avoidPatterns.has(label)));
+    return ok.length ? ok : list;
+  };
+  const preferPattern = (list) => {
+    if (!preferPatterns.size) return list;
+    const best = list.filter((signal) => labelsOf(signal).some((label) => preferPatterns.has(label)));
+    return best.length ? best : list;
+  };
+  const rank = (list) => preferPattern(preferSetup(dropWeak(list)));
   const pick = (signals) => {
     const strict = signals
-      .filter((signal) => signal.twelve >= minC && signal.sniper >= 12)
+      .filter((signal) => signal.twelve >= minC && signal.sniper >= minSniper)
       .filter(aligned)
       .filter((signal) => !robot.remove_negatives || (signal.rr >= 1.5 && signal.sniper >= 13));
     // Alinhar todas as confirmações no mesmo instante é raro: quando nada chega ao limite
     // o robô segue os melhores sinais disponíveis em vez de ficar parado.
-    const fallback = signals.filter((signal) => signal.twelve >= Math.max(minC - 2, 6) && signal.sniper >= 10);
-    const chosenStrict = preferSetup(strict);
-    return { strict: chosenStrict, chosen: chosenStrict.length ? chosenStrict : preferSetup(fallback) };
+    const fallback = signals.filter(
+      (signal) => signal.twelve >= Math.max(minC - 2, 6) && signal.sniper >= Math.max(minSniper - 2, 8),
+    );
+    const chosenStrict = rank(strict);
+    return { strict: chosenStrict, chosen: chosenStrict.length ? chosenStrict : rank(fallback) };
   };
 
   const openSymbols = new Set(view.open.filter((p) => !closedIds.has(p.id)).map((p) => p.symbol));
@@ -257,6 +276,9 @@ export async function runRobotCycle(sdk, key) {
       status: "open",
       robot: robot.key,
       strategy: signal.strategy,
+      patterns: labelsOf(signal),
+      twelve: signal.twelve,
+      sniper: signal.sniper,
       opened_at: new Date().toISOString(),
     });
     created.push(position);

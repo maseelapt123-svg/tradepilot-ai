@@ -32,6 +32,10 @@
       "type": "number",
       "default": 9
     },
+    "min_sniper": {
+      "type": "number",
+      "default": 12
+    },
     "use_ai_filter": {
       "type": "boolean",
       "default": false
@@ -59,6 +63,18 @@
       }
     },
     "avoid_pairs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "prefer_patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "avoid_patterns": {
       "type": "array",
       "items": {
         "type": "string"

@@ -66,6 +66,18 @@
     "strategy": {
       "type": "string"
     },
+    "patterns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "twelve": {
+      "type": "number"
+    },
+    "sniper": {
+      "type": "number"
+    },
     "pnl": {
       "type": "number"
     },
