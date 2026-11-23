@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Play, Bot } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
+import LearnedBits from "@/components/robots/LearnedBits";
 import { runRobotCycleFn, saveRobotFn } from "@/lib/server-fns";
 import { fmtSigned } from "@/lib/format";
 
@@ -82,6 +83,8 @@ export default function RobotConfigCard({ robot, stats }) {
           </label>
         ))}
       </div>
+
+      <LearnedBits robot={robot} />
 
       <div className="mt-3">
         <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">Velas de entrada</p>
