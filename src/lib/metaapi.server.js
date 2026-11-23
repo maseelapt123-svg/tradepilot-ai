@@ -248,6 +248,37 @@ const MAX_RISK_PCT = 2;
 // Índices: o lote mínimo do broker costuma ficar acima dos 2% em contas pequenas,
 // por isso aí o mínimo é aceite — mas nunca acima deste teto.
 const INDEX_MAX_RISK_PCT = 4;
+// Pares com acerto comprovado: acima de 65% o lote mínimo do broker entra mesmo que
+// passe o teto de risco (com um mínimo de histórico para a percentagem valer).
+const HIGH_WIN_RATE = 65;
+const MIN_TRADES_FOR_TRUST = 6;
+
+/**
+ * Acerto por par no histórico de posições fechadas. Só entram pares com amostra
+ * suficiente; devolve Map(símbolo → acerto em %).
+ */
+async function trustedSymbols(sdk, userId) {
+  const page = await sdk.entities.Position.filter(
+    { status: "closed", created_by_id: userId },
+    { sort: "-closed_at", limit: 400 },
+  );
+  const rows = Array.isArray(page) ? page : (page.items ?? []);
+  const tally = new Map();
+  for (const row of rows) {
+    if (!row.symbol || !Number.isFinite(Number(row.pnl))) continue;
+    const item = tally.get(row.symbol) ?? { trades: 0, wins: 0 };
+    item.trades += 1;
+    if (Number(row.pnl) > 0) item.wins += 1;
+    tally.set(row.symbol, item);
+  }
+
+  const trusted = new Map();
+  for (const [symbol, item] of tally) {
+    const rate = (item.wins / item.trades) * 100;
+    if (item.trades >= MIN_TRADES_FOR_TRUST && rate > HIGH_WIN_RATE) trusted.set(symbol, Math.round(rate));
+  }
+  return trusted;
+}
 
 /** Arredonda sempre para baixo, ao passo do broker: nunca subir o lote. */
 function stepDown(value, spec) {
@@ -334,9 +365,10 @@ export function adaptStops(order, spec, price) {
  * O teto de 2% é absoluto: se o mínimo do broker já arrisca mais do que isso a ordem
  * é recusada. Nos índices o mínimo do broker é aceite até 4% (JPN225ft, FRA40), porque
  * abaixo disso o lote mínimo não existe e o robô nunca entrava no índice.
+ * Num par com acerto acima de 65% o mínimo entra mesmo acima do teto.
  * Devolve { volume } ou { reason }.
  */
-function volumeFor(account, order, spec, price, indexLike = false) {
+function volumeFor(account, order, spec, price, indexLike = false, minOverCap = false) {
   const equity = Number(account.equity ?? account.balance) || 0;
   const entry = Number(order.side === "long" ? price?.ask : price?.bid);
   const distance = Math.abs(entry - Number(order.sl));
@@ -368,10 +400,12 @@ function volumeFor(account, order, spec, price, indexLike = false) {
   const { volume } = stepDown(Math.min(wanted, capVolume, Number(account.max_lot) || wanted), spec);
   if (volume > 0 && volume >= (Number(spec?.minVolume) || volume)) return { volume };
 
-  // Abaixo do mínimo do broker só se o próprio mínimo ainda couber no teto.
+  // Abaixo do mínimo do broker só se o próprio mínimo ainda couber no teto — ou se o
+  // par tem acerto acima de 65%, caso em que o mínimo entra mesmo passando o teto.
   const minLot = Number(spec?.minVolume) || 0;
   const minRisk = ((minLot * perLot) / equity) * 100;
   if (minLot > 0 && minRisk <= ceiling) return { volume: Number(minLot.toFixed(2)) };
+  if (minLot > 0 && minOverCap) return { volume: Number(minLot.toFixed(2)), minOverCap: true };
 
   return {
     reason: `lote mínimo do broker (${spec?.minVolume}) arriscaria ${minRisk.toFixed(1)}% (máx. ${ceiling}%)`,
@@ -403,6 +437,9 @@ export async function dispatchCloudOrders(sdk, account) {
   const queue = pending
     .filter((order) => !order.expires_at || new Date(order.expires_at).getTime() > now)
     .slice(0, MAX_ORDERS_PER_RUN);
+
+  // Acerto por par: os pares acima de 65% podem entrar com o lote mínimo.
+  const trusted = await trustedSymbols(sdk, account.created_by_id).catch(() => new Map());
 
   let sent = 0;
   let failed = 0;
@@ -444,8 +481,16 @@ export async function dispatchCloudOrders(sdk, account) {
       }
 
       const indexLike = getMarket(order.symbol)?.market === "indices";
+      const winRate = trusted.get(order.symbol) ?? null;
       // O lote sai do stop já adaptado, senão o risco real ficava diferente do calculado.
-      const sized = volumeFor({ ...account, equity }, { ...order, sl: stops.sl }, spec, price, indexLike);
+      const sized = volumeFor(
+        { ...account, equity },
+        { ...order, sl: stops.sl },
+        spec,
+        price,
+        indexLike,
+        Boolean(winRate),
+      );
       const volume = sized.volume;
       if (!volume) {
         await sdk.entities.MtOrder.update(order.id, {
@@ -497,6 +542,7 @@ export async function dispatchCloudOrders(sdk, account) {
         message: [
           brokerSymbol === order.symbol ? "executada na nuvem" : `executada na nuvem como ${brokerSymbol}`,
           stops.adjusted ? "stops ajustados ao broker" : "",
+          sized.minOverCap ? `lote mínimo acima de 2% (acerto ${winRate}%)` : "",
         ]
           .filter(Boolean)
           .join(" · "),
