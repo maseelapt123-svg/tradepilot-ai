@@ -22,6 +22,12 @@ const RISK_PCT = 1;
 const MIN_TRADES = 15;
 // Acerto mínimo para um setup entrar nos robôs.
 const MIN_WIN_RATE = 60;
+// Alternativa: um setup que dá lucro muito alto entra mesmo com acerto mais baixo.
+const BIG_PROFIT_PCT = 500;
+
+function meetsRule(stats) {
+  return stats.winRate >= MIN_WIN_RATE || stats.netPct >= BIG_PROFIT_PCT;
+}
 const MIN_PAIR_TRADES = 6;
 // Amostra mínima para se acreditar num padrão ou numa condição de mercado.
 const MIN_PATTERN_TRADES = 20;
@@ -379,10 +385,11 @@ export async function runOptimizer() {
       const candidateValid = bucket.trades >= MIN_TRADES;
       if (candidateValid && !chosenValid) chosen = candidate;
       else if (candidateValid === chosenValid) {
-        // Entre configurações com amostra, ganha a que já cumpre a regra do acerto
-        // acima de 60% e aguenta o último terço dos dados; só depois a expectância.
-        const candidateRule = candidate.stats.winRate >= MIN_WIN_RATE && candidate.oos.ok;
-        const chosenRule = chosen.stats.winRate >= MIN_WIN_RATE && chosen.oos.ok;
+        // Entre configurações com amostra, ganha a que já cumpre a regra (acerto
+        // acima de 60% ou lucro acima de 500%) e aguenta o último terço dos dados;
+        // só depois a expectância.
+        const candidateRule = meetsRule(candidate.stats) && candidate.oos.ok;
+        const chosenRule = meetsRule(chosen.stats) && chosen.oos.ok;
         if (candidateRule !== chosenRule) {
           if (candidateRule) chosen = candidate;
         } else if (candidate.oos.ok !== chosen.oos.ok) {
@@ -464,7 +471,7 @@ export async function runOptimizer() {
         chosen.trades >= MIN_TRADES &&
         oos.ok &&
         positiveSymbols >= 3 &&
-        chosen.stats.winRate >= MIN_WIN_RATE &&
+        meetsRule(chosen.stats) &&
         chosen.stats.netPct > 0,
     });
   }

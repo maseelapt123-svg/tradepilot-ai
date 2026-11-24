@@ -44,7 +44,7 @@ export function buildSetupPatch(results = [], run = {}) {
     .slice(0, 8)
     .map((item) => item.label);
   const avoid = (run.weakPatterns ?? [])
-    .filter((item) => item.expectancy <= -0.02)
+    .filter((item) => item.expectancy <= -0.02 && !prefer.includes(item.label))
     .slice(0, 8)
     .map((item) => item.label);
 
@@ -56,8 +56,12 @@ export function buildSetupPatch(results = [], run = {}) {
     setup_config: best.config ?? "",
     applied_at: new Date().toISOString(),
   };
-  if (prefer.length) patch.prefer_patterns = prefer;
-  if (avoid.length) patch.avoid_patterns = avoid;
+  // Quando a corrida trouxe análise de padrões, as duas listas passam a ser as dela:
+  // um padrão nunca pode ficar preferido e de fora ao mesmo tempo.
+  if ((run.patterns ?? []).length || (run.weakPatterns ?? []).length) {
+    patch.prefer_patterns = prefer;
+    patch.avoid_patterns = avoid;
+  }
 
   return {
     patch,

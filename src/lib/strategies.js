@@ -222,7 +222,7 @@ export const OPTIMIZER = {
     { name: "Filtro IA (opcional)", rule: "A IA aprova ou recusa cada entrada." },
   ],
   rule:
-    "Só entra nos robôs a combinação que fecha acima de 60% de acerto, dá lucro e continua a dar lucro no último terço dos dados (fora da amostra).",
+    "Só entra nos robôs a combinação que fecha acima de 60% de acerto — ou, mesmo com acerto mais baixo, acima de 500% de lucro — dá lucro e continua a dar lucro no último terço dos dados (fora da amostra).",
 };
 
 export function countByGroup(groupId) {
