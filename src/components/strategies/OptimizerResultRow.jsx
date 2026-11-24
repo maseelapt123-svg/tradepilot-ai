@@ -21,6 +21,9 @@ export default function OptimizerResultRow({ result }) {
         </p>
         <p className="tnum mt-0.5 font-mono text-[9px] text-muted-foreground">
           {result.trades ? `${result.trades} trades · ${result.winRate}%` : "sem trades"}
+          {result.oos
+            ? ` · fora ${result.oos.expectancy > 0 ? "+" : ""}${result.oos.expectancy.toFixed(2)}R`
+            : ""}
         </p>
       </div>
 

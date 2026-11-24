@@ -44,7 +44,7 @@ export function buildSetupPatch(results = [], run = {}) {
     .slice(0, 8)
     .map((item) => item.label);
   const avoid = (run.weakPatterns ?? [])
-    .filter((item) => item.expectancy <= -0.03)
+    .filter((item) => item.expectancy <= -0.02)
     .slice(0, 8)
     .map((item) => item.label);
 

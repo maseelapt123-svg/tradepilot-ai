@@ -19,8 +19,10 @@ export default function OptimizerCard() {
       </p>
 
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        Depois de escolher a configuração, relê cada entrada e mede o acerto por padrão de vela e por condição de
-        mercado. O que dá lucro passa a ser preferido pelos robôs; o que dá perdas fica de fora.
+        A configuração escolhida é depois validada no último terço de cada série, que não entra na escolha: um setup
+        que só ganha no passado não é aprovado. Em seguida relê cada entrada e mede o acerto por padrão de vela e por
+        condição de mercado — só os padrões que ganham em mais do que um timeframe passam a ser preferidos pelos
+        robôs, e o que dá perdas fica de fora.
       </p>
 
       <div className="mt-3 flex items-center gap-2 border-t border-border/60 pt-2.5">

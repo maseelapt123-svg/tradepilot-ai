@@ -19,11 +19,19 @@ import { patternsAt } from "@/lib/indicators";
 
 const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
-const MIN_TRADES = 8;
-const MIN_PAIR_TRADES = 4;
+const MIN_TRADES = 15;
+const MIN_PAIR_TRADES = 6;
 // Amostra mínima para se acreditar num padrão ou numa condição de mercado.
-const MIN_PATTERN_TRADES = 8;
-const MIN_REASON_TRADES = 10;
+const MIN_PATTERN_TRADES = 20;
+const MIN_REASON_TRADES = 25;
+// Validação fora da amostra: o último terço de cada série não conta para escolher a
+// configuração. Se o setup só ganha no passado, não é aprovado.
+const OOS_FROM = 0.7;
+const MIN_OOS_TRADES = 8;
+// Um padrão de vela só é preferido se ganhar em pelo menos dois timeframes — um
+// resultado bom num timeframe só costuma ser sorte.
+const MIN_PATTERN_TF_TRADES = 4;
+const MIN_PATTERN_TFS = 2;
 const MAX_HOLD = 50;
 const WARMUP = 30;
 const CONCURRENCY = 12;
@@ -48,14 +56,21 @@ async function mapLimit(items, limit, fn) {
 // Um "bucket" por (setup, config): estatísticas globais e uma linha por série
 // (par × timeframe), para depois se escolher onde a setup dá lucro.
 function emptyBucket() {
-  return { trades: 0, wins: 0, netR: 0, rows: new Map(), bySymbol: new Map() };
+  return { trades: 0, wins: 0, netR: 0, oosTrades: 0, oosWins: 0, oosNetR: 0, rows: new Map(), bySymbol: new Map() };
 }
 
-function pushTrade(bucket, index, symbol, r) {
+function pushTrade(bucket, index, symbol, r, candleIndex, split) {
   const value = Number.isFinite(r) ? Math.max(Math.min(r, 20), -1.05) : 0;
   bucket.trades += 1;
   if (value > 0) bucket.wins += 1;
   bucket.netR += value;
+
+  // Fora da amostra: os trades do último terço, que não serviram para escolher a config.
+  if (candleIndex >= split) {
+    bucket.oosTrades += 1;
+    if (value > 0) bucket.oosWins += 1;
+    bucket.oosNetR += value;
+  }
 
   const row = bucket.rows.get(index) ?? { trades: 0, wins: 0, netR: 0 };
   row.trades += 1;
@@ -141,6 +156,19 @@ function summarize(bucket) {
   };
 }
 
+// Fora da amostra: como a configuração escolhida se portou no último terço de cada
+// série, que a escolha não viu. `ok` é o que decide se o setup é aprovado.
+function oosStats(bucket) {
+  const trades = bucket.oosTrades;
+  return {
+    trades,
+    winRate: trades ? Number(((bucket.oosWins / trades) * 100).toFixed(1)) : 0,
+    netPct: Number((bucket.oosNetR * RISK_PCT).toFixed(1)),
+    expectancy: trades ? Number((bucket.oosNetR / trades).toFixed(3)) : 0,
+    ok: trades >= MIN_OOS_TRADES && bucket.oosNetR > 0,
+  };
+}
+
 function bestPair(bucket) {
   let best = null;
   bucket.bySymbol.forEach((row, symbol) => {
@@ -218,6 +246,21 @@ function marketTags(ctx, index, direction, config, timeframe) {
   if (timeframe !== "1d" && timeframe !== "1w" && ctx.hours[index] < 7) {
     tags.push("Sessão asiática (pouca liquidez)");
   }
+  // Contra o Supertrend e sem tendência: os dois piores contextos para uma entrada.
+  const supertrend = ctx.supertrend[index];
+  if (Number.isFinite(supertrend) && (long ? supertrend < 0 : supertrend > 0)) {
+    tags.push("Contra o Supertrend");
+  }
+  if (Number.isFinite(ctx.adx[index]) && ctx.adx[index] < 20) tags.push("ADX fraco (sem tendência)");
+  // Bollinger a contrair: a volatilidade caiu para metade da média das últimas 20 velas.
+  const width = ctx.boll?.upper?.[index] - ctx.boll?.lower?.[index];
+  const widthBefore = ctx.boll?.upper?.[index - 20] - ctx.boll?.lower?.[index - 20];
+  if (width > 0 && widthBefore > 0 && width < widthBefore * 0.6) tags.push("Bollinger a contrair");
+  // Entrada esticada: três velas fechadas seguidas no mesmo sentido da entrada.
+  const run = ctx.closes[index - 1] - ctx.closes[index - 4];
+  if (Number.isFinite(run) && (long ? run > 0 : run < 0) && Math.abs(run) > atr * 1.5) {
+    tags.push("Entrada esticada (3 velas seguidas)");
+  }
   return tags;
 }
 
@@ -240,6 +283,27 @@ function addTag(map, label, r) {
   if (r > 0) item.wins += 1;
   item.netR += r;
   map.set(label, item);
+}
+
+// O mesmo padrão, separado por timeframe: serve para exigir que ganhe em mais do que
+// um timeframe antes de ser preferido pelos robôs.
+function addPatternTimeframe(map, label, timeframe, r) {
+  const byTimeframe = map.get(label) ?? new Map();
+  const item = byTimeframe.get(timeframe) ?? { trades: 0, netR: 0 };
+  item.trades += 1;
+  item.netR += r;
+  byTimeframe.set(timeframe, item);
+  map.set(label, byTimeframe);
+}
+
+function robustPattern(map, label) {
+  const byTimeframe = map.get(label);
+  if (!byTimeframe) return false;
+  let good = 0;
+  byTimeframe.forEach((item) => {
+    if (item.trades >= MIN_PATTERN_TF_TRADES && item.netR > 0) good += 1;
+  });
+  return good >= MIN_PATTERN_TFS;
 }
 
 function tagRows(map, min) {
@@ -269,8 +333,11 @@ export async function runOptimizer() {
   });
   const datasets = loaded.filter(Boolean);
   const loadMs = Date.now() - started;
+  // Onde começa o último terço de cada série (a parte que valida, não escolhe).
+  const splits = datasets.map((dataset) => Math.floor(dataset.candles.length * OOS_FROM));
 
   const patternStats = new Map();
+  const patternTfs = new Map();
   const reasonStats = new Map();
   const combos = [];
   const results = [];
@@ -288,8 +355,8 @@ export async function runOptimizer() {
       }
       signalsByDataset[index] = signals;
       CONFIGS.forEach((config, configIndex) => {
-        simulate(candles, ctx.atrValues, signals, config, (r) =>
-          pushTrade(buckets[configIndex], index, asset.symbol, r),
+        simulate(candles, ctx.atrValues, signals, config, (r, meta) =>
+          pushTrade(buckets[configIndex], index, asset.symbol, r, meta.index, splits[index]),
         );
       });
     });
@@ -300,7 +367,8 @@ export async function runOptimizer() {
       if (!bucket || !bucket.trades) return;
       const stats = summarize(bucket);
       const profit = usedProfit(bucket, datasets);
-      const candidate = { config, configIndex, stats, profit, trades: bucket.trades, bucket };
+      const oos = oosStats(bucket);
+      const candidate = { config, configIndex, stats, profit, oos, trades: bucket.trades, bucket };
       if (!chosen) {
         chosen = candidate;
         return;
@@ -308,8 +376,13 @@ export async function runOptimizer() {
       const chosenValid = chosen.trades >= MIN_TRADES;
       const candidateValid = bucket.trades >= MIN_TRADES;
       if (candidateValid && !chosenValid) chosen = candidate;
-      else if (candidateValid === chosenValid && profit.expectancy > chosen.profit.expectancy) chosen = candidate;
-      else if (!candidateValid && !chosenValid && bucket.trades > chosen.trades) chosen = candidate;
+      else if (candidateValid === chosenValid) {
+        // Entre configurações com amostra, ganha a que aguenta o último terço dos
+        // dados (fora da amostra); só depois se compara a expectância.
+        if (candidate.oos.ok !== chosen.oos.ok) {
+          if (candidate.oos.ok) chosen = candidate;
+        } else if (profit.expectancy > chosen.profit.expectancy) chosen = candidate;
+      } else if (!candidateValid && !chosenValid && bucket.trades > chosen.trades) chosen = candidate;
     });
 
     if (!chosen) {
@@ -338,7 +411,10 @@ export async function runOptimizer() {
       if (!signals || !signals.length || !row || row.trades < MIN_PAIR_TRADES) return;
       simulate(dataset.candles, dataset.ctx.atrValues, signals, chosen.config, (r, meta) => {
         const { labels, tags } = entryContext(dataset, meta.index, meta.direction, chosen.config);
-        labels.forEach((label) => addTag(patternStats, label, r));
+        labels.forEach((label) => {
+          addTag(patternStats, label, r);
+          addPatternTimeframe(patternTfs, label, dataset.timeframe, r);
+        });
         tags.forEach((tag) => addTag(reasonStats, tag, r));
       });
     });
@@ -361,6 +437,12 @@ export async function runOptimizer() {
       });
     });
 
+    const oos = oosStats(chosen.bucket);
+    // O setup tem de ganhar em pelo menos três pares: um resultado bom num par só
+    // não chega para os robôs andarem com ele.
+    const positiveSymbols = [...chosen.bucket.bySymbol.values()].filter(
+      (row) => row.trades >= MIN_PAIR_TRADES && row.netR > 0,
+    ).length;
     results.push({
       n: strategy.n,
       name: strategy.name,
@@ -371,8 +453,11 @@ export async function runOptimizer() {
       pair: targets[0] ? targets[0].replace("|", " · ") : bestPair(chosen.bucket),
       targets,
       target_count: targets.length,
+      oos,
       approved:
         chosen.trades >= MIN_TRADES &&
+        oos.ok &&
+        positiveSymbols >= 3 &&
         chosen.stats.netPct > 0 &&
         ((chosen.stats.winRate > 55 && chosen.stats.netPct >= 6) || chosen.stats.netPct > 25),
     });
@@ -383,11 +468,14 @@ export async function runOptimizer() {
     return (b.expectancy ?? 0) - (a.expectancy ?? 0) || (b.netPct ?? 0) - (a.netPct ?? 0);
   });
 
-  const patterns = tagRows(patternStats, MIN_PATTERN_TRADES)
-    .filter((row) => row.netPct > 0)
+  // Só os padrões que ganham e que ganham em mais do que um timeframe passam a ser
+  // preferidos pelos robôs; os que perdem ficam de fora.
+  const patternRows = tagRows(patternStats, MIN_PATTERN_TRADES);
+  const patterns = patternRows
+    .filter((row) => row.netPct > 0 && robustPattern(patternTfs, row.label))
     .sort((a, b) => b.expectancy - a.expectancy)
     .slice(0, 8);
-  const weakPatterns = tagRows(patternStats, MIN_PATTERN_TRADES)
+  const weakPatterns = patternRows
     .filter((row) => row.netPct < 0)
     .sort((a, b) => a.netPct - b.netPct)
     .slice(0, 8);

@@ -57,6 +57,11 @@ export function encodeResults(
       b: encodeBits(bits),
     };
     if (row.approved) packed.ap = 1;
+    // Fora da amostra: expectância em milésimos de R e acerto no último terço.
+    if (row.oos) {
+      packed.o = Math.round(row.oos.expectancy * 1000);
+      packed.ow = row.oos.winRate;
+    }
     return packed;
   });
 
@@ -110,6 +115,7 @@ export function decodeResults(raw) {
       targets,
       target_count: targets.length,
       approved: !!row.ap,
+      oos: row.o == null ? null : { expectancy: row.o / 1000, winRate: row.ow ?? 0 },
     };
   });
 
