@@ -345,7 +345,13 @@ export const scanPatternsFn = createServerFn({ method: "GET" })
   });
 
 function parseRun(row) {
-  return { ...row, ...decodeResults(row.results_json) };
+  const parsed = { ...row, ...decodeResults(row.results_json) };
+  const results = parsed.results ?? [];
+  // Aprovadas: a via escolhida de cada setup mais as segundas vias que também passam a regra.
+  const approvedMain = results.filter((item) => item.approved).length;
+  const approvedAlt = results.filter((item) => item.alt?.approved).length;
+  const approvedDistinct = approvedMain + results.filter((item) => !item.approved && item.alt?.approved).length;
+  return { ...parsed, approved: approvedDistinct, approved_main: approvedMain, approved_alt: approvedAlt };
 }
 
 // O ecrã só precisa dos números: os alvos ficam guardados e são usados no servidor.

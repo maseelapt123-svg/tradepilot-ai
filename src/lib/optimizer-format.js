@@ -62,6 +62,22 @@ export function encodeResults(
       packed.o = Math.round(row.oos.expectancy * 1000);
       packed.ow = row.oos.winRate;
     }
+    // A segunda via do setup (acerto alto ou lucro alto), sem a grelha de alvos.
+    if (row.alt) {
+      packed.a = {
+        c: row.alt.configIndex,
+        t: row.alt.trades,
+        w: row.alt.winRate,
+        p: row.alt.netPct,
+        k: row.alt.target_count,
+        r: row.alt.route === "acerto" ? "a" : "l",
+      };
+      if (row.alt.approved) packed.a.ap = 1;
+      if (row.alt.oos) {
+        packed.a.o = Math.round(row.alt.oos.expectancy * 1000);
+        packed.a.ow = row.alt.oos.winRate;
+      }
+    }
     return packed;
   });
 
@@ -116,6 +132,19 @@ export function decodeResults(raw) {
       target_count: targets.length,
       approved: !!row.ap,
       oos: row.o == null ? null : { expectancy: row.o / 1000, winRate: row.ow ?? 0 },
+      alt: row.a
+        ? {
+            route: row.a.r === "a" ? "acerto" : "lucro",
+            config: configLabel(row.a.c),
+            configIndex: row.a.c,
+            trades: row.a.t,
+            winRate: row.a.w,
+            netPct: row.a.p,
+            target_count: row.a.k ?? 0,
+            approved: !!row.a.ap,
+            oos: row.a.o == null ? null : { expectancy: row.a.o / 1000, winRate: row.a.ow ?? 0 },
+          }
+        : null,
     };
   });
 
