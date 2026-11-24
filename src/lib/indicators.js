@@ -131,10 +131,16 @@ export function trendOf(candles) {
 
 export function detectPatterns(candles) {
   if (candles.length < 3) return [];
+  return patternsAt(candles, candles.length - 1);
+}
+
+/** Padrões de vela na vela `index` — as mesmas etiquetas que os robôs recebem. */
+export function patternsAt(candles, index) {
+  if (index < 2 || index >= candles.length) return [];
   const out = [];
-  const a = candles[candles.length - 3];
-  const b = candles[candles.length - 2];
-  const c = candles[candles.length - 1];
+  const a = candles[index - 2];
+  const b = candles[index - 1];
+  const c = candles[index];
   const body = (k) => Math.abs(k.c - k.o);
   const range = (k) => Math.max(k.h - k.l, 1e-9);
 

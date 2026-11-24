@@ -15,12 +15,18 @@ export function persistOptimizerRun(sdk, run) {
       timeframes: run.timeframes,
       combos: run.combos,
       combosTotal: run.combos_total,
+      patterns: run.patterns,
+      weakPatterns: run.weakPatterns,
+      reasons: run.reasons,
     }),
   });
 }
 
-/** Melhor setup da corrida, pronto a aplicar aos robôs. */
-export function buildSetupPatch(results = []) {
+/**
+ * Melhor setup da corrida, pronto a aplicar aos robôs — com os padrões de vela que
+ * a análise mostrou darem lucro (preferidos) e os que dão perdas (de fora).
+ */
+export function buildSetupPatch(results = [], run = {}) {
   const withTargets = results.filter((row) => (row.targets?.length ?? 0) > 0);
   const best = withTargets.find((row) => row.approved) ?? withTargets[0] ?? results[0];
   if (!best) return null;
@@ -31,16 +37,33 @@ export function buildSetupPatch(results = []) {
   const timeframe =
     timeframes.length > 1 ? "todos" : (timeframes[0] ?? best.pair?.split(" · ")[1] ?? "1h");
 
+  // Padrões de vela: só os que mostram vantagem clara por trade ficam preferidos,
+  // e os que perdem de forma clara ficam de fora das entradas dos robôs.
+  const prefer = (run.patterns ?? [])
+    .filter((item) => item.expectancy >= 0.03)
+    .slice(0, 8)
+    .map((item) => item.label);
+  const avoid = (run.weakPatterns ?? [])
+    .filter((item) => item.expectancy <= -0.03)
+    .slice(0, 8)
+    .map((item) => item.label);
+
+  const patch = {
+    pairs: pairs.length ? pairs : [best.pair?.split(" · ")[0]].filter(Boolean),
+    setup: best.name ?? `Setup ${best.n}`,
+    setup_n: best.n ?? null,
+    setup_timeframe: timeframe,
+    setup_config: best.config ?? "",
+    applied_at: new Date().toISOString(),
+  };
+  if (prefer.length) patch.prefer_patterns = prefer;
+  if (avoid.length) patch.avoid_patterns = avoid;
+
   return {
-    patch: {
-      pairs: pairs.length ? pairs : [best.pair?.split(" · ")[0]].filter(Boolean),
-      setup: best.name ?? `Setup ${best.n}`,
-      setup_n: best.n ?? null,
-      setup_timeframe: timeframe,
-      setup_config: best.config ?? "",
-      applied_at: new Date().toISOString(),
-    },
+    patch,
     timeframe,
     timeframes: timeframes.length,
+    patterns: prefer.length,
+    avoided: avoid.length,
   };
 }

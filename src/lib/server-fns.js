@@ -369,7 +369,8 @@ export const applyBestSetupFn = createServerFn({ method: "POST" })
     const rows = await sdk.entities.OptimizerRun.list("-created_date", 1);
     if (!rows.length) throw new Error("Corre o otimizador primeiro");
 
-    const picked = buildSetupPatch(parseRun(rows[0]).results ?? []);
+    const parsed = parseRun(rows[0]);
+    const picked = buildSetupPatch(parsed.results ?? [], parsed);
     if (!picked) throw new Error("Sem setup para aplicar");
 
     const robots = await ensureRobots(sdk);
@@ -381,6 +382,8 @@ export const applyBestSetupFn = createServerFn({ method: "POST" })
       timeframe: picked.timeframe,
       timeframes: picked.timeframes,
       config: picked.patch.setup_config,
+      patterns: picked.patterns,
+      avoided: picked.avoided,
     };
   });
 

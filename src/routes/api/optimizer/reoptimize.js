@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/optimizer/reoptimize")({
         const run = await runOptimizer();
         const saved = await persistOptimizerRun(sdk, run);
 
-        const picked = buildSetupPatch(run.results);
+        const picked = buildSetupPatch(run.results, run);
         let robots = 0;
         if (picked) {
           const admin = sdk.asServiceRole;
@@ -34,6 +34,8 @@ export const Route = createFileRoute("/api/optimizer/reoptimize")({
           setup: picked?.patch.setup ?? null,
           pairs: picked?.patch.pairs.length ?? 0,
           timeframe: picked?.timeframe ?? null,
+          patterns: picked?.patterns ?? 0,
+          avoided: picked?.avoided ?? 0,
           robots,
           duration_ms: run.duration_ms,
         });

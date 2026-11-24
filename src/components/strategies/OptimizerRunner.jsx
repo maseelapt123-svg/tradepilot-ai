@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Bot, Loader2, Sparkles, Trophy } from "lucide-react";
 import OptimizerResultRow from "@/components/strategies/OptimizerResultRow";
+import OptimizerInsights from "@/components/strategies/OptimizerInsights";
 import ProfitLeaders from "@/components/strategies/ProfitLeaders";
 import { applyBestSetupFn, optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
 import { MARKETS } from "@/lib/markets";
@@ -30,7 +31,7 @@ export default function OptimizerRunner() {
       toast.success(
         `${data.setup} aplicada aos robôs · ${data.pairs} pares e ${
           data.timeframe === "todos" ? `${data.timeframes} timeframes` : data.timeframe.toUpperCase()
-        }`,
+        }${data.patterns ? ` · ${data.patterns} padrões a favor` : ""}${data.avoided ? `, ${data.avoided} de fora` : ""}`,
       );
     },
     onError: () => toast.error("Corre o otimizador antes de aplicar aos robôs."),
@@ -113,6 +114,12 @@ export default function OptimizerRunner() {
           </button>
 
           <ProfitLeaders combos={run.combos ?? []} total={run.combos_total ?? 0} />
+
+          <OptimizerInsights
+            patterns={run.patterns ?? []}
+            reasons={run.reasons ?? []}
+            weakPatterns={run.weakPatterns ?? []}
+          />
 
           {run.liveShare < 100 ? (
             <p className="font-mono text-[9px] leading-relaxed text-muted-foreground">

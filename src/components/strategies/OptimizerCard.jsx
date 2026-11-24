@@ -18,6 +18,11 @@ export default function OptimizerCard() {
         <span className="font-mono text-foreground">{OPTIMIZER.rr.join(" / ")}</span>.
       </p>
 
+      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+        Depois de escolher a configuração, relê cada entrada e mede o acerto por padrão de vela e por condição de
+        mercado. O que dá lucro passa a ser preferido pelos robôs; o que dá perdas fica de fora.
+      </p>
+
       <div className="mt-3 flex items-center gap-2 border-t border-border/60 pt-2.5">
         <Filter className="h-[13px] w-[13px] text-muted-foreground" strokeWidth={1.8} />
         <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">Filtros que pode juntar</span>

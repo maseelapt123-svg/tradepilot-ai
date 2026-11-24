@@ -27,7 +27,10 @@ function decodeBits(text) {
   return bits;
 }
 
-export function encodeResults(results, { symbols, timeframes, combos, combosTotal }) {
+export function encodeResults(
+  results,
+  { symbols, timeframes, combos, combosTotal, patterns, weakPatterns, reasons },
+) {
   const symbolIndex = new Map(symbols.map((symbol, index) => [symbol, index]));
   const timeframeIndex = new Map(timeframes.map((timeframe, index) => [timeframe, index]));
   const size = Math.ceil((symbols.length * timeframes.length) / 8);
@@ -64,6 +67,11 @@ export function encodeResults(results, { symbols, timeframes, combos, combosTota
     r: rows,
     top: combos ?? [],
     ct: combosTotal ?? (combos ?? []).length,
+    // Padrões de vela que dão lucro, os que dão perdas e as condições das entradas
+    // perdedoras — o "porquê" fica guardado com a corrida.
+    pat: patterns ?? [],
+    weak: weakPatterns ?? [],
+    why: reasons ?? [],
   });
 }
 
@@ -72,10 +80,12 @@ export function decodeResults(raw) {
   try {
     parsed = JSON.parse(raw || "[]");
   } catch {
-    return { symbols: [], timeframes: [], results: [], combos: [] };
+    return { symbols: [], timeframes: [], results: [], combos: [], patterns: [], weakPatterns: [], reasons: [] };
   }
   // Corridas antigas: lista simples de setups com os alvos em texto.
-  if (Array.isArray(parsed)) return { symbols: [], timeframes: [], results: parsed, combos: [] };
+  if (Array.isArray(parsed)) {
+    return { symbols: [], timeframes: [], results: parsed, combos: [], patterns: [], weakPatterns: [], reasons: [] };
+  }
 
   const symbols = parsed.s ?? [];
   const timeframes = parsed.tf ?? [];
@@ -104,5 +114,14 @@ export function decodeResults(raw) {
   });
 
   const combos = parsed.top ?? [];
-  return { symbols, timeframes, results, combos, combos_total: parsed.ct ?? combos.length };
+  return {
+    symbols,
+    timeframes,
+    results,
+    combos,
+    combos_total: parsed.ct ?? combos.length,
+    patterns: parsed.pat ?? [],
+    weakPatterns: parsed.weak ?? [],
+    reasons: parsed.why ?? [],
+  };
 }
