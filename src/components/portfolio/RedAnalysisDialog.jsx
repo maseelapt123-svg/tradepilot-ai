@@ -10,7 +10,6 @@ import { fmtMoney, fmtPrice } from "@/lib/format";
 function patchLines(patch) {
   const lines = [];
   if (patch.min_confirmations != null) lines.push(`Confirmações mínimas: ${patch.min_confirmations}/12`);
-  if (patch.breakeven) lines.push("Break even: ligado");
   if (patch.entry_timeframe) lines.push(`Timeframe de entrada: ${patch.entry_timeframe}`);
   if (patch.risk_per_trade != null) lines.push(`Risco por trade: ${patch.risk_per_trade}%`);
   if (Array.isArray(patch.pairs)) lines.push(`Pares do robô: ${patch.pairs.length}`);

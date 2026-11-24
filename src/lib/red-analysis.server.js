@@ -40,16 +40,6 @@ function fixFilter(robot) {
   };
 }
 
-function fixBreakeven(robot) {
-  if (robot.breakeven) return null;
-  return {
-    type: "breakeven",
-    label: "Ligar o break even",
-    patch: { breakeven: true },
-    note: "Quando o trade faz 1R, o stop passa para a entrada e o red deixa de existir.",
-  };
-}
-
 function fixTimeframe(robot) {
   const next = NEXT_TIMEFRAME[robot.entry_timeframe ?? "auto"];
   if (!next || next === robot.entry_timeframe) return null;
@@ -121,12 +111,12 @@ export function diagnoseRed({ position, history = [], robot = null }) {
     });
   }
 
-  if (robot && !robot.breakeven && minutes >= 180 && pnlPct > -1.2) {
+  if (robot && minutes >= 180 && pnlPct > -1.2) {
     candidates.push({
       cause: "no_protection",
       title: "Devolveu o que estava a ganhar",
-      detail: `Esteve ${Math.round(minutes / 60)} h aberta e fechou em ${pnlPct.toFixed(2)}%. Sem proteção no zero, o lucro que passou por 1R voltou todo atrás.`,
-      fix: fixBreakeven(robot) ?? fixRisk(robot),
+      detail: `Esteve ${Math.round(minutes / 60)} h aberta e fechou em ${pnlPct.toFixed(2)}%. O lucro que passou por 1R voltou todo atrás até ao stop.`,
+      fix: fixRisk(robot),
     });
   }
 

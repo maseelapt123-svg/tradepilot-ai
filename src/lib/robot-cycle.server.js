@@ -6,8 +6,8 @@ import { scanPlan } from "@/lib/plan-scan.server";
 import { decodePlan } from "@/lib/setup-plan";
 import { trustedFromRows } from "@/lib/trusted-pairs";
 
-// Gestão de saídas: a 1R fecha 15% da posição (TP1) e o resto continua a correr; o stop
-// passa para a entrada (break even) só depois. Cada robô pode desligar uma, outra ou as duas.
+// Gestão de saídas: a 1R fecha 15% da posição (TP1) e o resto continua a correr até ao
+// alvo, sempre com o stop original — o stop nunca passa para a entrada.
 const TP1_R = 1;
 const TP1_PART = 0.15;
 // Grades de cripto em simultâneo: os pares andam juntos, por isso várias grades no
@@ -53,15 +53,13 @@ export async function runRobotCycle(sdk, key) {
   const closedIds = new Set();
   let closedNow = 0;
   let tp1Now = 0;
-  let beNow = 0;
   for (const position of view.open.filter((p) => p.robot === robot.key)) {
     const price = quoteMap.get(position.symbol)?.price;
     if (!price) continue;
     const long = position.side === "long";
     const entry = Number(position.entry_price) || 0;
     const rawRisk = Math.abs(entry - Number(position.stop_loss) || 0);
-    // Com o stop na entrada (break even) já não há 1R para medir.
-    const risk = rawRisk > 0 ? rawRisk : position.breakeven_done ? 0 : entry * 0.01;
+    const risk = rawRisk > 0 ? rawRisk : entry * 0.01;
     const rNow = risk > 0 ? (long ? price - entry : entry - price) / risk : 0;
 
     // TP1: fecha 15% a 1R e deixa o resto correr até ao alvo.
@@ -96,19 +94,6 @@ export async function runRobotCycle(sdk, key) {
       }
     }
 
-    // Break even só depois do TP1: o stop só vai para a entrada quando os 15% já
-    // fecharam (ou, sem TP1 ativo, quando o nível do TP1 foi atingido).
-    const tp1Hit = Boolean(position.tp1_done) || (!robot.partial_tp && rNow >= TP1_R);
-    if (robot.breakeven && !position.breakeven_done && tp1Hit) {
-      position.stop_loss = Number(entry.toFixed(6));
-      position.breakeven_done = true;
-      await sdk.entities.Position.update(position.id, {
-        stop_loss: position.stop_loss,
-        breakeven_done: true,
-      });
-      beNow += 1;
-    }
-
     const hitTp = position.take_profit && (long ? price >= position.take_profit : price <= position.take_profit);
     const hitSl = position.stop_loss && (long ? price <= position.stop_loss : price >= position.stop_loss);
     if (!hitTp && !hitSl) continue;
@@ -128,7 +113,6 @@ export async function runRobotCycle(sdk, key) {
   const notes = [];
   if (closedNow) notes.push(`Fechou ${closedNow} posição(ões) no stop/alvo.`);
   if (tp1Now) notes.push(`TP1 em ${tp1Now} posição(ões).`);
-  if (beNow) notes.push(`Break even em ${beNow} posição(ões).`);
   const closedNote = notes.length ? ` ${notes.join(" ")}` : "";
 
   const openOfRobot = view.open.filter((p) => p.robot === robot.key && !closedIds.has(p.id)).length;

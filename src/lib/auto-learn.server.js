@@ -83,10 +83,6 @@ function learnRobot(robot, rows) {
       patch.remove_negatives = true;
       changes.push("Filtro de entradas negativas ligado");
     }
-    if (!robot.breakeven && wins <= rows.length - wins) {
-      patch.breakeven = true;
-      changes.push("Break even ligado");
-    }
   } else if (rate > HIGH_WIN_RATE && rows.length >= 20) {
     const next = Math.max(minC - 1, 7);
     if (next !== minC) {
