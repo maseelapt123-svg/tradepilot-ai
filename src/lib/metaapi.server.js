@@ -1,5 +1,5 @@
 import { secrets } from "base44:runtime";
-import { loadMtAccount, parseSpecs } from "@/lib/mt-bridge.server";
+import { MT_MAX_PER_SYMBOL, loadMtAccount, parseSpecs } from "@/lib/mt-bridge.server";
 import { getMarket } from "@/lib/markets";
 import { trustedSymbols } from "@/lib/trusted-pairs";
 
@@ -398,7 +398,11 @@ export async function dispatchCloudOrders(sdk, account) {
     readPositions(region, accountId),
   ]);
   const equity = Number(info?.equity ?? account.equity) || 0;
-  const openSymbols = new Set((positions ?? []).map((position) => position.symbol));
+  // Várias entradas no mesmo par são permitidas até ao limite; conta-se o que já está aberto.
+  const openSymbols = new Map();
+  (positions ?? []).forEach((position) => {
+    openSymbols.set(position.symbol, (openSymbols.get(position.symbol) ?? 0) + 1);
+  });
 
   const pending = await sdk.entities.MtOrder.filter({
     status: "pending",
@@ -437,10 +441,11 @@ export async function dispatchCloudOrders(sdk, account) {
         continue;
       }
 
-      if (openSymbols.has(brokerSymbol)) {
+      const openOnSymbol = openSymbols.get(brokerSymbol) ?? 0;
+      if (openOnSymbol >= MT_MAX_PER_SYMBOL) {
         await sdk.entities.MtOrder.update(order.id, {
           status: "rejected",
-          message: `${brokerSymbol} já está aberto na conta`,
+          message: `${brokerSymbol} já tem ${openOnSymbol} posições na conta`,
         });
         failed += 1;
         continue;
@@ -563,7 +568,7 @@ export async function dispatchCloudOrders(sdk, account) {
           .filter(Boolean)
           .join(" · "),
       });
-      openSymbols.add(brokerSymbol);
+      openSymbols.set(brokerSymbol, openOnSymbol + 1);
       sent += 1;
     } catch (error) {
       failed += 1;

@@ -32,8 +32,8 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
     }
   });
 
-  // Um candidato por setup e por par: o mesmo par pode receber entradas de setups
-  // diferentes, mas nunca duas da mesma estratégia.
+  // Um candidato por setup, timeframe e par: o mesmo par pode receber várias entradas,
+  // desde que venham de setups (ou timeframes) diferentes.
   const found = new Map();
   for (const entry of plan) {
     for (const symbol of entry.pairs ?? []) {
@@ -75,7 +75,7 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
         score: entry.expectancy ?? 0,
       };
 
-      const key = `${symbol}|${entry.n}`;
+      const key = `${symbol}|${entry.n}|${entry.tf}`;
       const previous = found.get(key);
       if (!previous || candidate.score > previous.score) found.set(key, candidate);
     }

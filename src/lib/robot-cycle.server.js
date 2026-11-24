@@ -13,6 +13,13 @@ const TP1_PART = 0.15;
 // Grades de cripto em simultâneo: os pares andam juntos, por isso várias grades no
 // mesmo sentido são uma só aposta e uma subida leva-as todas de uma vez.
 const CRYPTO_MAX_GRADES = 2;
+// Várias entradas no mesmo par: cada setup válido pode abrir a sua, até este limite.
+const MAX_PER_PAIR = 3;
+
+// Nome do setup tal como fica na posição e na ordem do MT5: estratégia e timeframe,
+// para que o mesmo par possa receber o mesmo setup em timeframes diferentes.
+const setupLabel = (signal) =>
+  signal.plan_tf ? `${signal.strategy} (${signal.plan_tf})` : signal.strategy ?? "";
 
 // Ciclo de um robô: fecha o que bateu no stop/alvo, escolhe os melhores sinais e abre
 // entradas. Corre a pedido (botão) ou pelo workflow agendado, sempre com o registo em
@@ -182,7 +189,12 @@ export async function runRobotCycle(sdk, key) {
   // A estratégia com melhor histórico (aprendida todos os dias) tem prioridade entre os
   // sinais que já passam o filtro: as confirmações mínimas nunca são postas em causa.
   const preferSetup = (list) => {
-    const best = robot.setup ? list.filter((signal) => signal.strategy === robot.setup) : [];
+    // O histórico guarda o setup com o timeframe ("Estratégia (5m)"): a comparação é
+    // feita só pelo nome da estratégia.
+    const base = (label) => String(label ?? "").replace(/\s*\([^)]*\)$/, "");
+    const best = robot.setup
+      ? list.filter((signal) => base(signal.strategy) === base(robot.setup))
+      : [];
     return best.length ? best : list;
   };
   const dropWeak = (list) => {
@@ -210,22 +222,24 @@ export async function runRobotCycle(sdk, key) {
     return { strict: chosenStrict, chosen: chosenStrict.length ? chosenStrict : rank(fallback) };
   };
 
-  // Um setup por par: o mesmo par pode receber entradas de setups diferentes, mas não
-  // duas da mesma estratégia — assim cabem mais setups no par sem duplicar a aposta.
+  // Várias entradas por par: cada setup válido abre a sua, desde que o par ainda tenha
+  // espaço e não haja já o mesmo setup (estratégia × timeframe) aberto.
   const openBySymbol = new Map();
   view.open
     .filter((p) => !closedIds.has(p.id))
     .forEach((p) => {
-      const entry = openBySymbol.get(p.symbol) ?? { sides: new Set(), setups: new Set() };
+      const entry = openBySymbol.get(p.symbol) ?? { sides: new Set(), setups: new Set(), count: 0 };
       entry.sides.add(p.side);
       entry.setups.add(p.strategy ?? "");
+      entry.count += 1;
       openBySymbol.set(p.symbol, entry);
     });
   const free = (signals) =>
     signals.filter((signal) => {
       const open = openBySymbol.get(signal.symbol);
       if (!open) return true;
-      if (open.setups.has(signal.strategy ?? "")) return false;
+      if (open.count >= MAX_PER_PAIR) return false;
+      if (open.setups.has(setupLabel(signal))) return false;
       // Duas entradas opostas no mesmo par anulavam-se uma à outra.
       return !open.sides.has(signal.direction === "long" ? "short" : "long");
     });
@@ -279,13 +293,19 @@ export async function runRobotCycle(sdk, key) {
   // Cada grade é verificada antes de entrar: só sinais que passam o filtro ocupam
   // grades. Quando o filtro teve de ser alargado entra apenas o melhor, para não
   // encher as 15 grades com entradas fracas só porque há espaço.
-  const shortlist = candidates.slice(0, strict.length ? slots : Math.min(slots, 2));
+  const shortlist = candidates.slice(
+    0,
+    strict.length ? slots * MAX_PER_PAIR : Math.min(slots, 2),
+  );
   const chosen = [];
-  // Vários setups no mesmo par: dois deles nunca ficam um contra o outro.
-  const cycleSides = new Map();
+  // Vários setups no mesmo par: o par aceita até MAX_PER_PAIR entradas no mesmo ciclo,
+  // desde que cada uma seja de um setup diferente e nunca em sentido contrário.
   for (const signal of shortlist) {
-    const sides = cycleSides.get(signal.symbol) ?? new Set();
-    if (sides.has(signal.direction === "long" ? "short" : "long")) continue;
+    if (chosen.length >= slots) break;
+    const entry = openBySymbol.get(signal.symbol) ?? { sides: new Set(), setups: new Set(), count: 0 };
+    if (entry.count >= MAX_PER_PAIR) continue;
+    if (entry.setups.has(setupLabel(signal))) continue;
+    if (entry.sides.has(signal.direction === "long" ? "short" : "long")) continue;
     if (signal.market === "cripto") {
       if (!cryptoSlots) {
         cryptoSkipped += 1;
@@ -293,8 +313,10 @@ export async function runRobotCycle(sdk, key) {
       }
       cryptoSlots -= 1;
     }
-    sides.add(signal.direction);
-    cycleSides.set(signal.symbol, sides);
+    entry.count += 1;
+    entry.setups.add(setupLabel(signal));
+    entry.sides.add(signal.direction);
+    openBySymbol.set(signal.symbol, entry);
     chosen.push(signal);
   }
   const created = [];
@@ -323,7 +345,7 @@ export async function runRobotCycle(sdk, key) {
       take_profit: signal.take_profit ? Number(signal.take_profit.toFixed(6)) : undefined,
       status: "open",
       robot: robot.key,
-      strategy: signal.strategy,
+      strategy: setupLabel(signal),
       patterns: labelsOf(signal),
       twelve: signal.twelve,
       sniper: signal.sniper,
@@ -340,7 +362,7 @@ export async function runRobotCycle(sdk, key) {
         sl: signal.stop_loss,
         tp: signal.take_profit,
         rr: signal.rr,
-        strategy: signal.strategy,
+        strategy: setupLabel(signal),
         robot: robot.key,
       });
       if (bridge.queued) bridged += 1;

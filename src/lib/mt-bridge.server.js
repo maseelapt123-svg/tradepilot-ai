@@ -24,6 +24,9 @@ export const MT_DEFAULT_SETTINGS = {
   magic: 730045,
 };
 
+// Ordens em aberto permitidas no mesmo par (cada uma de um setup diferente).
+export const MT_MAX_PER_SYMBOL = 3;
+
 export function newBridgeToken() {
   return globalThis.crypto?.randomUUID?.().replace(/-/g, "") ?? `${Date.now()}${Math.random()}`.replace(/\./g, "");
 }
@@ -87,12 +90,25 @@ export async function queueSignalOrder(sdk, signal) {
     return { queued: false, reason: "Limite de perda diária atingido" };
   }
 
+  // Convenção única de lado: os padrões usam bull/bear, as entradas usam long/short.
+  const side = signal.side === "long" || signal.side === "bull" ? "long" : "short";
+
   const active = await sdk.entities.MtOrder.filter({ status: { $in: mtOpenStatuses() } });
   if (active.length >= (current.max_positions ?? 30)) {
     return { queued: false, reason: "Limite de posições abertas no MT5" };
   }
-  if (active.some((order) => order.symbol === signal.symbol)) {
-    return { queued: false, reason: `Já existe ${signal.symbol} no MT5` };
+  // Várias ordens no mesmo par são permitidas, desde que venham de setups diferentes e
+  // não se acumulem no mesmo par.
+  const sameSymbol = active.filter((order) => order.symbol === signal.symbol);
+  if (sameSymbol.length >= MT_MAX_PER_SYMBOL) {
+    return { queued: false, reason: `${signal.symbol} já tem ${sameSymbol.length} ordens no MT5` };
+  }
+  if (
+    sameSymbol.some(
+      (order) => order.side === side && (order.strategy ?? "") === (signal.strategy ?? "Manual"),
+    )
+  ) {
+    return { queued: false, reason: `Já existe ${signal.symbol} · ${signal.strategy ?? "Manual"} no MT5` };
   }
   if (Number(signal.rr ?? 0) < Number(current.min_rr ?? 1.5)) {
     return { queued: false, reason: "R:R abaixo do mínimo definido" };
@@ -101,8 +117,6 @@ export async function queueSignalOrder(sdk, signal) {
   const price = Number(signal.price);
   if (!(price > 0)) return { queued: false, reason: "Sem cotação para o par" };
 
-  // Convenção única de lado: os padrões usam bull/bear, as entradas usam long/short.
-  const side = signal.side === "long" || signal.side === "bull" ? "long" : "short";
   const long = side === "long";
   const sl = Number(signal.sl) > 0 ? Number(signal.sl) : stopFor(side, price);
   const riskDistance = Math.abs(price - sl);
