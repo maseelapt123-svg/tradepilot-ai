@@ -24,9 +24,15 @@ const MIN_TRADES = 15;
 const MIN_WIN_RATE = 60;
 // Alternativa: um setup que dá lucro muito alto entra mesmo com acerto mais baixo.
 const BIG_PROFIT_PCT = 500;
+// Um setup que entra pela via do lucro alto também tem de acertar pelo menos metade
+// das entradas: lucro grande com acerto baixo não é consistente.
+const BIG_PROFIT_MIN_WIN_RATE = 50;
 
 function meetsRule(stats) {
-  return stats.winRate >= MIN_WIN_RATE || stats.netPct >= BIG_PROFIT_PCT;
+  return (
+    stats.winRate >= MIN_WIN_RATE ||
+    (stats.netPct >= BIG_PROFIT_PCT && stats.winRate >= BIG_PROFIT_MIN_WIN_RATE)
+  );
 }
 const MIN_PAIR_TRADES = 6;
 // Amostra mínima para se acreditar num padrão ou numa condição de mercado.
@@ -422,7 +428,12 @@ export async function runOptimizer() {
       if (usable && stats.winRate >= MIN_WIN_RATE && (!highWin || profit.expectancy > highWin.profit.expectancy)) {
         highWin = candidate;
       }
-      if (usable && stats.netPct >= BIG_PROFIT_PCT && (!highProfit || profit.expectancy > highProfit.profit.expectancy)) {
+      if (
+        usable &&
+        stats.netPct >= BIG_PROFIT_PCT &&
+        stats.winRate >= BIG_PROFIT_MIN_WIN_RATE &&
+        (!highProfit || profit.expectancy > highProfit.profit.expectancy)
+      ) {
         highProfit = candidate;
       }
 
