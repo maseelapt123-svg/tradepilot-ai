@@ -1,0 +1,83 @@
+import { loadCandles, mapLimit } from "@/lib/market-data.server";
+import { buildContext, confluenceFor, signalFor } from "@/lib/optimizer-rules.server";
+import { patternsAt } from "@/lib/indicators";
+
+/**
+ * Leitura do plano de setups: cada entrada do plano só olha para os seus pares e
+ * para o seu timeframe. As velas de cada (par × timeframe) são carregadas uma vez
+ * e reaproveitadas entre entradas.
+ */
+export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
+  const bySymbol = new Map(assets.map((asset) => [asset.symbol, asset]));
+  const tasks = [];
+  const seen = new Set();
+  plan.forEach((entry) => {
+    (entry.pairs ?? []).forEach((symbol) => {
+      if (!bySymbol.has(symbol)) return;
+      const key = `${symbol}|${entry.tf}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      tasks.push({ key, symbol, tf: entry.tf });
+    });
+  });
+
+  const loaded = new Map();
+  await mapLimit(tasks, 6, async (task) => {
+    try {
+      const { candles } = await loadCandles(bySymbol.get(task.symbol), task.tf);
+      if (!candles || candles.length < 60) return;
+      loaded.set(task.key, { candles, ctx: buildContext(candles) });
+    } catch {
+      // série indisponível: o par fica de fora deste ciclo
+    }
+  });
+
+  // Um candidato por par: o setup com melhor expectância no histórico.
+  const found = new Map();
+  for (const entry of plan) {
+    for (const symbol of entry.pairs ?? []) {
+      const data = loaded.get(`${symbol}|${entry.tf}`);
+      if (!data) continue;
+      const index = data.candles.length - 1;
+      const direction = signalFor(entry.n, data.ctx, index);
+      if (!direction) continue;
+
+      const price = data.candles[index].c;
+      const atr = data.ctx.atrValues[index] || price * 0.005;
+      const risk = atr * (entry.stopAtr ?? 1);
+      if (!(risk > 0)) continue;
+
+      const labels = patternsAt(data.candles, index)
+        // Os padrões usam "bull"/"bear"; a entrada usa "long"/"short".
+        .filter((pattern) => pattern.dir === "neutral" || (pattern.dir === "bull" ? "long" : "short") === direction)
+        .map((pattern) => pattern.label);
+      if (avoidPatterns?.size && labels.some((label) => avoidPatterns.has(label))) continue;
+
+      const { bull, bear } = confluenceFor(data.ctx, index);
+      const votes = direction === "long" ? bull : bear;
+      const asset = bySymbol.get(symbol);
+      const candidate = {
+        symbol,
+        name: asset.name,
+        market: asset.market,
+        direction,
+        price,
+        entry: price,
+        stop_loss: direction === "long" ? price - risk : price + risk,
+        take_profit: direction === "long" ? price + risk * (entry.rr ?? 1) : price - risk * (entry.rr ?? 1),
+        rr: entry.rr ?? 1,
+        strategy: entry.name,
+        twelve: Math.min(votes, 12),
+        sniper: votes,
+        patterns: labels.map((label) => ({ label })),
+        plan_tf: entry.tf,
+        score: entry.expectancy ?? 0,
+      };
+
+      const previous = found.get(symbol);
+      if (!previous || candidate.score > previous.score) found.set(symbol, candidate);
+    }
+  }
+
+  return [...found.values()].sort((a, b) => b.score - a.score);
+}

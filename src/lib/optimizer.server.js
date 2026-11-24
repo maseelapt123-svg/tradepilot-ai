@@ -278,7 +278,8 @@ function marketTags(ctx, index, direction, config, timeframe) {
 // nada sobre o acerto daquele lado.
 function entryContext(dataset, index, direction, config) {
   const labels = patternsAt(dataset.candles, index)
-    .filter((pattern) => pattern.dir === direction || pattern.dir === "neutral")
+    // Os padrões usam "bull"/"bear"; a entrada usa "long"/"short".
+    .filter((pattern) => pattern.dir === "neutral" || (pattern.dir === "bull" ? "long" : "short") === direction)
     .map((pattern) => pattern.label);
   const tags = marketTags(dataset.ctx, index, direction, config, dataset.timeframe);
   if (!labels.length) tags.push("Sem padrão de vela a favor");

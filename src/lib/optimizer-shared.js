@@ -1,3 +1,5 @@
+import { OPTIMIZER } from "@/lib/strategies";
+import { encodePlan } from "@/lib/setup-plan";
 import { encodeResults } from "@/lib/optimizer-format";
 
 /** Guarda uma corrida do otimizador no formato compacto. */
@@ -22,20 +24,80 @@ export function persistOptimizerRun(sdk, run) {
   });
 }
 
+const CONFIGS = OPTIMIZER.stopAtr.flatMap((stopAtr) => OPTIMIZER.rr.map((rr) => ({ stopAtr, rr })));
+
+// Quantos setups o robô passa a seguir: várias estratégias, cada uma no seu
+// timeframe, com os pares onde essa combinação deu lucro.
+const MAX_ENTRIES = 10;
+const MAX_PER_STRATEGY = 2;
+const MAX_PER_TIMEFRAME = 3;
+
 /**
- * Melhor setup da corrida, pronto a aplicar aos robôs — com os padrões de vela que
- * a análise mostrou darem lucro (preferidos) e os que dão perdas (de fora).
+ * Plano de setups: parte das vias aprovadas (a escolhida e a alternativa de cada
+ * setup) e divide os alvos por timeframe — cada (estratégia × timeframe) é uma
+ * entrada com os seus pares. Fica com as entradas de melhor expectância, sem
+ * repetir estratégia nem encher o robô com um só timeframe.
+ */
+export function buildSetupPlan(results = []) {
+  const candidates = [];
+  for (const row of results) {
+    for (const route of [row, row.alt]) {
+      if (!route || !(route.targets?.length > 0)) continue;
+      const config = CONFIGS[route.configIndex];
+      if (!config) continue;
+      const byTimeframe = new Map();
+      route.targets.forEach((key) => {
+        const [symbol, tf] = key.split("|");
+        if (!symbol || !tf) return;
+        const list = byTimeframe.get(tf) ?? [];
+        list.push(symbol);
+        byTimeframe.set(tf, list);
+      });
+      byTimeframe.forEach((pairs, tf) => {
+        candidates.push({
+          n: route.n,
+          name: route.name ?? row.name,
+          tf,
+          stopAtr: config.stopAtr,
+          rr: config.rr,
+          pairs: [...new Set(pairs)],
+          expectancy: route.expectancy ?? 0,
+          approved: Boolean(route.approved),
+        });
+      });
+    }
+  }
+
+  candidates.sort((a, b) => Number(b.approved) - Number(a.approved) || b.expectancy - a.expectancy);
+
+  const plan = [];
+  const perStrategy = new Map();
+  const perTimeframe = new Map();
+  for (const item of candidates) {
+    if (plan.length >= MAX_ENTRIES) break;
+    if ((perStrategy.get(item.n) ?? 0) >= MAX_PER_STRATEGY) continue;
+    if ((perTimeframe.get(item.tf) ?? 0) >= MAX_PER_TIMEFRAME) continue;
+    if (plan.some((entry) => entry.n === item.n && entry.tf === item.tf)) continue;
+    plan.push(item);
+    perStrategy.set(item.n, (perStrategy.get(item.n) ?? 0) + 1);
+    perTimeframe.set(item.tf, (perTimeframe.get(item.tf) ?? 0) + 1);
+  }
+  return plan;
+}
+
+/**
+ * O que fica nos robôs: o plano de setups (várias estratégias, vários timeframes),
+ * os pares de todos eles e os padrões de vela que a análise mostrou darem lucro
+ * (preferidos) e os que dão perdas (de fora).
  */
 export function buildSetupPatch(results = [], run = {}) {
+  const plan = buildSetupPlan(results);
   const withTargets = results.filter((row) => (row.targets?.length ?? 0) > 0);
   const best = withTargets.find((row) => row.approved) ?? withTargets[0] ?? results[0];
-  if (!best) return null;
+  if (!best || !plan.length) return null;
 
-  const targets = best.targets ?? [];
-  const pairs = [...new Set(targets.map((key) => key.split("|")[0]).filter(Boolean))];
-  const timeframes = [...new Set(targets.map((key) => key.split("|")[1]).filter(Boolean))];
-  const timeframe =
-    timeframes.length > 1 ? "todos" : (timeframes[0] ?? best.pair?.split(" · ")[1] ?? "1h");
+  const pairs = [...new Set(plan.flatMap((entry) => entry.pairs))];
+  const timeframes = [...new Set(plan.map((entry) => entry.tf))];
 
   // Padrões de vela: só os que mostram vantagem clara por trade ficam preferidos,
   // e os que perdem de forma clara ficam de fora das entradas dos robôs.
@@ -49,11 +111,12 @@ export function buildSetupPatch(results = [], run = {}) {
     .map((item) => item.label);
 
   const patch = {
-    pairs: pairs.length ? pairs : [best.pair?.split(" · ")[0]].filter(Boolean),
+    pairs,
     setup: best.name ?? `Setup ${best.n}`,
     setup_n: best.n ?? null,
-    setup_timeframe: timeframe,
+    setup_timeframe: timeframes.length > 1 ? "todos" : timeframes[0],
     setup_config: best.config ?? "",
+    setups_json: encodePlan(plan),
     applied_at: new Date().toISOString(),
   };
   // Quando a corrida trouxe análise de padrões, as duas listas passam a ser as dela:
@@ -65,8 +128,11 @@ export function buildSetupPatch(results = [], run = {}) {
 
   return {
     patch,
-    timeframe,
-    timeframes: timeframes.length,
+    setup: patch.setup,
+    setups: plan.length,
+    strategies: new Set(plan.map((entry) => entry.n)).size,
+    timeframes,
+    pairs: pairs.length,
     patterns: prefer.length,
     avoided: avoid.length,
   };

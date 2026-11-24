@@ -4,7 +4,9 @@ import { toast } from "sonner";
 import { Play, Bot } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import LearnedBits from "@/components/robots/LearnedBits";
+import PlanBits from "@/components/robots/PlanBits";
 import { runRobotCycleFn, saveRobotFn } from "@/lib/server-fns";
+import { decodePlan } from "@/lib/setup-plan";
 import { fmtSigned } from "@/lib/format";
 
 const ENTRY_TIMEFRAMES = ["auto", "5m", "15m", "30m", "1h", "4h"];
@@ -24,6 +26,8 @@ export default function RobotConfigCard({ robot, stats }) {
     max_positions: robot.max_positions ?? 0,
   });
   const queryClient = useQueryClient();
+  const plan = decodePlan(robot.setups_json);
+  const planTimeframes = [...new Set(plan.map((entry) => entry.tf))];
 
   const save = useMutation({
     mutationFn: (patch) => saveRobotFn({ data: { key: robot.key, ...patch } }),
@@ -52,7 +56,12 @@ export default function RobotConfigCard({ robot, stats }) {
             <p className="font-mono text-[9.5px] text-muted-foreground">
               {robot.max_positions > 0 ? `${robot.max_positions} posições máx.` : "sem limite de posições"}
             </p>
-            {robot.setup ? (
+            {plan.length ? (
+              <p className="mt-0.5 truncate font-mono text-[9px] text-primary">
+                {plan.length} setups · {planTimeframes.map((tf) => tf.toUpperCase()).join(" ")} ·{" "}
+                {(robot.pairs ?? []).length} pares
+              </p>
+            ) : robot.setup ? (
               <p className="mt-0.5 truncate font-mono text-[9px] text-primary">
                 {robot.setup} · {(robot.setup_timeframe ?? "").toUpperCase()} · {(robot.pairs ?? []).length} pares
               </p>
@@ -84,6 +93,7 @@ export default function RobotConfigCard({ robot, stats }) {
         ))}
       </div>
 
+      <PlanBits plan={plan} />
       <LearnedBits robot={robot} />
 
       <div className="mt-3">

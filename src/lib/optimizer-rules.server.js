@@ -1040,7 +1040,11 @@ export function signalFor(number, ctx, index) {
   const rule = RULES[number - 1];
   if (!rule) return null;
   if (!(ctx.closes[index] > 0) || index < 30) return null;
-  return rule(ctx, index);
+  const direction = rule(ctx, index);
+  if (!direction) return null;
+  // Algumas regras devolvem "bull"/"bear": fica tudo na convenção long/short, para
+  // o stop, o alvo e o lado da entrada serem sempre lidos da mesma maneira.
+  return direction === "bull" ? "long" : direction === "bear" ? "short" : direction;
 }
 
 /**

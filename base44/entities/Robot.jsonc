@@ -112,6 +112,9 @@
     "setup_config": {
       "type": "string"
     },
+    "setups_json": {
+      "type": "string"
+    },
     "applied_at": {
       "type": "string",
       "format": "date-time"

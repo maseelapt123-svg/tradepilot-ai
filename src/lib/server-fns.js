@@ -383,11 +383,11 @@ export const applyBestSetupFn = createServerFn({ method: "POST" })
     await Promise.all(robots.map((robot) => sdk.entities.Robot.update(robot.id, picked.patch)));
 
     return {
-      setup: picked.patch.setup,
-      pairs: picked.patch.pairs.length,
-      timeframe: picked.timeframe,
+      setup: picked.setup,
+      setups: picked.setups,
+      strategies: picked.strategies,
       timeframes: picked.timeframes,
-      config: picked.patch.setup_config,
+      pairs: picked.pairs,
       patterns: picked.patterns,
       avoided: picked.avoided,
     };

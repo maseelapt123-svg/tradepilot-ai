@@ -2,6 +2,8 @@ import { MARKETS } from "@/lib/markets";
 import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
 import { queueSignalOrder } from "@/lib/mt-bridge.server";
 import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.server";
+import { scanPlan } from "@/lib/plan-scan.server";
+import { decodePlan } from "@/lib/setup-plan";
 import { trustedFromRows } from "@/lib/trusted-pairs";
 
 // Gestão de saídas: a 1R fecha 15% da posição (TP1) e o resto continua a correr; o stop
@@ -147,6 +149,10 @@ export async function runRobotCycle(sdk, key) {
     });
   }
 
+  // Plano aplicado pelo otimizador: várias estratégias, cada uma no seu timeframe e
+  // nos seus pares. Sem plano, o robô segue a leitura de confirmações (12C / Sniper).
+  const plan = decodePlan(robot.setups_json);
+
   // Timeframe de entrada: o escolhido no robô; em «auto» segue o setup aplicado pelo
   // otimizador (quando é um só) e «todos» corre em 1h.
   const entryTf =
@@ -208,29 +214,44 @@ export async function runRobotCycle(sdk, key) {
   const free = (signals) => signals.filter((signal) => !openSymbols.has(signal.symbol));
 
   let scanned = tradable;
-  let scored = collect(await scan(tradable));
-  let tier = pick(scored);
-  let candidates = free(tier.chosen);
+  let scored;
+  let strict;
+  let candidates;
 
-  // Os pares do setup são uma preferência: sem par livre com sinal, o robô vai ao resto do mercado.
-  const rest = MARKETS.filter(
-    (asset) => !tradable.some((item) => item.symbol === asset.symbol) && !avoid.has(asset.symbol),
-  );
-  if (!candidates.length && rest.length) {
-    const extra = collect(await scan(rest));
-    if (extra.length) {
-      scored = [...scored, ...extra].sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
-      scanned = [...tradable, ...rest];
-      tier = pick(scored);
-      candidates = free(tier.chosen);
+  if (plan.length) {
+    // Cada entrada do plano só olha para os seus pares e para o seu timeframe.
+    const tradableSymbols = new Set(tradable.map((asset) => asset.symbol));
+    const entries = plan.map((entry) => ({
+      ...entry,
+      pairs: (entry.pairs ?? []).filter((symbol) => tradableSymbols.has(symbol)),
+    }));
+    scored = await scanPlan(entries, tradable, { avoidPatterns });
+    strict = scored;
+    candidates = free(scored);
+  } else {
+    scored = collect(await scan(tradable));
+    let tier = pick(scored);
+    candidates = free(tier.chosen);
+
+    // Os pares do setup são uma preferência: sem par livre com sinal, o robô vai ao resto do mercado.
+    const rest = MARKETS.filter(
+      (asset) => !tradable.some((item) => item.symbol === asset.symbol) && !avoid.has(asset.symbol),
+    );
+    if (!candidates.length && rest.length) {
+      const extra = collect(await scan(rest));
+      if (extra.length) {
+        scored = [...scored, ...extra].sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
+        scanned = [...tradable, ...rest];
+        tier = pick(scored);
+        candidates = free(tier.chosen);
+      }
     }
+    strict = tier.strict;
   }
 
   // Os melhores candidatos que ficaram perto do limite, para se perceber o ciclo vazio.
   const nearMisses = scored.slice(0, 2).map((signal) => `${signal.symbol} ${signal.twelve}/12 · ${signal.sniper}/20`);
   const near = nearMisses.length ? `melhor: ${nearMisses.join(", ")}` : "nenhum par com direção definida";
-
-  const strict = tier.strict;
 
   // O limite de cripto conta o portfólio inteiro (os dois robôs partilham o capital),
   // não só o que este ciclo vai abrir.
@@ -309,7 +330,9 @@ export async function runRobotCycle(sdk, key) {
         }.${closedNote}${trustedOpened ? ` ${trustedOpened} em par(es) acima de 65% de acerto.` : ""}`
       : candidates.length && cryptoSkipped
         ? `Cripto no limite de ${CRYPTO_MAX_GRADES} grades — nenhuma entrada nova.${closedNote}`
-        : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
+        : plan.length
+          ? `Nenhum dos ${plan.length} setups deu sinal em ${scanned.length} pares.${closedNote}`
+          : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
   const cryptoNote = cryptoSkipped && created.length ? ` ${cryptoSkipped} sinal(is) de cripto ficaram fora do limite.` : "";
   const bridgeMessage = bridged
     ? ` ${bridged} enviada(s) para o MT5.`

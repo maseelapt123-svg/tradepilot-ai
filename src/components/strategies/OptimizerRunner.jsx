@@ -29,9 +29,11 @@ export default function OptimizerRunner() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
       toast.success(
-        `${data.setup} aplicada aos robôs · ${data.pairs} pares e ${
-          data.timeframe === "todos" ? `${data.timeframes} timeframes` : data.timeframe.toUpperCase()
-        }${data.patterns ? ` · ${data.patterns} padrões a favor` : ""}${data.avoided ? `, ${data.avoided} de fora` : ""}`,
+        `${data.setups} setups aplicados aos robôs · ${data.strategies} estratégias · ${
+          data.timeframes.length
+        } timeframe(s) (${data.timeframes.map((tf) => tf.toUpperCase()).join(" ")}) · ${data.pairs} pares${
+          data.patterns ? ` · ${data.patterns} padrões a favor` : ""
+        }${data.avoided ? `, ${data.avoided} de fora` : ""}`,
       );
     },
     onError: () => toast.error("Corre o otimizador antes de aplicar aos robôs."),
