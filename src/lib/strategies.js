@@ -212,7 +212,7 @@ export const STRATEGY_COUNT = STRATEGIES.length;
 export const OPTIMIZER = {
   timeframes: ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
   stopAtr: [0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5],
-  rr: [1, 1.25, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6],
+  rr: [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6],
   filters: [
     {
       name: "Tendência EMA200",
@@ -222,7 +222,7 @@ export const OPTIMIZER = {
     { name: "Filtro IA (opcional)", rule: "A IA aprova ou recusa cada entrada." },
   ],
   rule:
-    "Só entra nos robôs a combinação que passa a tua regra: acerto acima de 55% com pelo menos 6% de lucro, ou lucro acima de 25% — e que continue a dar lucro no último terço dos dados (fora da amostra).",
+    "Só entra nos robôs a combinação que fecha acima de 60% de acerto, dá lucro e continua a dar lucro no último terço dos dados (fora da amostra).",
 };
 
 export function countByGroup(groupId) {

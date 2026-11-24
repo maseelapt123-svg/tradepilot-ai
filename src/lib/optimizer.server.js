@@ -20,6 +20,8 @@ import { patternsAt } from "@/lib/indicators";
 const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_TRADES = 15;
+// Acerto mínimo para um setup entrar nos robôs.
+const MIN_WIN_RATE = 60;
 const MIN_PAIR_TRADES = 6;
 // Amostra mínima para se acreditar num padrão ou numa condição de mercado.
 const MIN_PATTERN_TRADES = 20;
@@ -377,9 +379,13 @@ export async function runOptimizer() {
       const candidateValid = bucket.trades >= MIN_TRADES;
       if (candidateValid && !chosenValid) chosen = candidate;
       else if (candidateValid === chosenValid) {
-        // Entre configurações com amostra, ganha a que aguenta o último terço dos
-        // dados (fora da amostra); só depois se compara a expectância.
-        if (candidate.oos.ok !== chosen.oos.ok) {
+        // Entre configurações com amostra, ganha a que já cumpre a regra do acerto
+        // acima de 60% e aguenta o último terço dos dados; só depois a expectância.
+        const candidateRule = candidate.stats.winRate >= MIN_WIN_RATE && candidate.oos.ok;
+        const chosenRule = chosen.stats.winRate >= MIN_WIN_RATE && chosen.oos.ok;
+        if (candidateRule !== chosenRule) {
+          if (candidateRule) chosen = candidate;
+        } else if (candidate.oos.ok !== chosen.oos.ok) {
           if (candidate.oos.ok) chosen = candidate;
         } else if (profit.expectancy > chosen.profit.expectancy) chosen = candidate;
       } else if (!candidateValid && !chosenValid && bucket.trades > chosen.trades) chosen = candidate;
@@ -458,8 +464,8 @@ export async function runOptimizer() {
         chosen.trades >= MIN_TRADES &&
         oos.ok &&
         positiveSymbols >= 3 &&
-        chosen.stats.netPct > 0 &&
-        ((chosen.stats.winRate > 55 && chosen.stats.netPct >= 6) || chosen.stats.netPct > 25),
+        chosen.stats.winRate >= MIN_WIN_RATE &&
+        chosen.stats.netPct > 0,
     });
   }
 
