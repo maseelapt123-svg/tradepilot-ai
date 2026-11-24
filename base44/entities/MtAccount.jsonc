@@ -93,6 +93,15 @@
     "spreads_json": {
       "type": "string"
     },
+    "unavailable_symbols": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "symbol_specs_json": {
+      "type": "string"
+    },
     "risk_per_trade": {
       "type": "number",
       "default": 1

@@ -29,9 +29,9 @@ const CONFIGS = OPTIMIZER.stopAtr.flatMap((stopAtr) => OPTIMIZER.rr.map((rr) => 
 // Quantos setups o robô passa a seguir: várias estratégias, cada uma no seu
 // timeframe, com os pares onde essa combinação deu lucro. As duas vias de cada
 // setup entram como entradas próprias, por isso há mais setups por par.
-const MAX_ENTRIES = 18;
-const MAX_PER_STRATEGY = 6;
-const MAX_PER_TIMEFRAME = 6;
+const MAX_ENTRIES = 90;
+const MAX_PER_STRATEGY = 12;
+const MAX_PER_TIMEFRAME = 20;
 
 /**
  * Plano de setups: parte das duas vias de cada setup (a de acerto alto e a de lucro
@@ -69,56 +69,53 @@ export function buildSetupPlan(results = []) {
     }
   }
 
-  candidates.sort((a, b) => Number(b.approved) - Number(a.approved) || b.expectancy - a.expectancy);
-
   const plan = [];
   const perStrategy = new Map();
   const perTimeframe = new Map();
   const taken = new Set();
+  const routes = new Set();
   const slotKey = (item) => `${item.n}|${item.tf}|${item.stopAtr}|${item.rr}`;
+  const routeKey = (item) => `${item.n}|${item.stopAtr}|${item.rr}`;
   const add = (item) => {
     plan.push(item);
     taken.add(slotKey(item));
+    routes.add(routeKey(item));
     perStrategy.set(item.n, (perStrategy.get(item.n) ?? 0) + 1);
     perTimeframe.set(item.tf, (perTimeframe.get(item.tf) ?? 0) + 1);
   };
-  const fits = (item) =>
-    (perStrategy.get(item.n) ?? 0) < MAX_PER_STRATEGY &&
-    (perTimeframe.get(item.tf) ?? 0) < MAX_PER_TIMEFRAME &&
-    !taken.has(slotKey(item));
+  const fits = (item) => (perStrategy.get(item.n) ?? 0) < MAX_PER_STRATEGY && !taken.has(slotKey(item));
 
-  // Agrupado por setup: as duas vias de um setup entram juntas, antes de se passar ao
-  // setup seguinte, para o plano não ficar só com as vias de melhor expectância.
-  const groups = new Map();
+  // Por timeframe, os candidatos de melhor resultado primeiro: aprovados pela regra
+  // (acerto acima de 60% ou lucro acima de 500%) e depois os de maior expectância.
+  const byTimeframe = new Map();
   candidates.forEach((item) => {
-    const list = groups.get(item.n) ?? [];
+    const list = byTimeframe.get(item.tf) ?? [];
     list.push(item);
-    groups.set(item.n, list);
+    byTimeframe.set(item.tf, list);
   });
-  const ordered = [...groups.values()].sort(
-    (a, b) => Number(b[0].approved) - Number(a[0].approved) || (b[0].expectancy ?? 0) - (a[0].expectancy ?? 0),
+  byTimeframe.forEach((list) =>
+    list.sort((a, b) => Number(b.approved) - Number(a.approved) || (b.expectancy ?? 0) - (a.expectancy ?? 0)),
   );
 
-  // Primeira passagem: em cada setup, cada via (acerto alto e lucro alto) entra com o
-  // seu melhor timeframe — é assim que as duas vias ficam no plano.
-  const routes = new Set();
-  for (const group of ordered) {
-    if (plan.length >= MAX_ENTRIES) break;
-    for (const item of group) {
-      if (plan.length >= MAX_ENTRIES) break;
-      const route = `${item.n}|${item.stopAtr}|${item.rr}`;
-      if (routes.has(route) || !fits(item)) continue;
-      routes.add(route);
-      add(item);
+  // Uma entrada por vez, a cada timeframe: assim o plano mistura timeframes em vez de
+  // ficar só com o que dispara mais vezes. Primeiro as vias ainda não usadas (o acerto
+  // e o lucro de cada setup), só depois os outros timeframes da mesma via.
+  while (plan.length < MAX_ENTRIES) {
+    let pick = null;
+    for (const [tf, list] of byTimeframe) {
+      if ((perTimeframe.get(tf) ?? 0) >= MAX_PER_TIMEFRAME) continue;
+      const item = list.find((row) => fits(row) && !routes.has(routeKey(row))) ?? list.find((row) => fits(row));
+      if (!item) continue;
+      if (
+        !pick ||
+        Number(item.approved) > Number(pick.approved) ||
+        (Number(item.approved) === Number(pick.approved) && (item.expectancy ?? 0) > (pick.expectancy ?? 0))
+      ) {
+        pick = item;
+      }
     }
-  }
-  // Segunda passagem: completa com os outros timeframes de cada via.
-  for (const group of ordered) {
-    for (const item of group) {
-      if (plan.length >= MAX_ENTRIES) break;
-      if (taken.has(slotKey(item)) || !fits(item)) continue;
-      add(item);
-    }
+    if (!pick) break;
+    add(pick);
   }
   return plan;
 }

@@ -1,5 +1,5 @@
 import { secrets } from "base44:runtime";
-import { loadMtAccount } from "@/lib/mt-bridge.server";
+import { loadMtAccount, parseSpecs } from "@/lib/mt-bridge.server";
 import { getMarket } from "@/lib/markets";
 import { trustedSymbols } from "@/lib/trusted-pairs";
 
@@ -412,14 +412,23 @@ export async function dispatchCloudOrders(sdk, account) {
   // Acerto por par: os pares acima de 65% podem entrar com o lote mínimo.
   const trusted = await trustedSymbols(sdk, account.created_by_id).catch(() => new Map());
 
+  // O que já se sabe do broker fica guardado na conta: símbolos que não existem e o
+  // lote mínimo de cada um. É com isto que a fila evita ordens que nunca passariam.
+  const blocked = new Set(account.unavailable_symbols ?? []);
+  const specs = parseSpecs(account.symbol_specs_json);
+  let cacheDirty = false;
+
   let sent = 0;
   let failed = 0;
+  let skipped = 0;
 
   for (const order of queue) {
     try {
       // O par pode existir no broker com outro nome (sufixo/prefixo).
       const brokerSymbol = await resolveSymbol(region, accountId, order.symbol).catch(() => order.symbol);
       if (!brokerSymbol) {
+        blocked.add(order.symbol);
+        cacheDirty = true;
         await sdk.entities.MtOrder.update(order.id, {
           status: "rejected",
           message: `${order.symbol} não existe neste broker`,
@@ -438,6 +447,12 @@ export async function dispatchCloudOrders(sdk, account) {
       }
 
       const spec = await readSymbolSpecification(region, accountId, brokerSymbol);
+      specs[order.symbol] = {
+        minVolume: Number(spec?.minVolume) || 0,
+        contractSize: Number(spec?.contractSize) || 0,
+        tickSize: Number(spec?.tickSize) || 0,
+      };
+      cacheDirty = true;
       let price = await readSymbolPrice(region, accountId, brokerSymbol);
       // O stop e o alvo vêm do sinal; o broker só aceita os que respeitam o stopsLevel
       // e os dígitos do par, por isso são encaixados no preço real antes de enviar.
@@ -487,11 +502,15 @@ export async function dispatchCloudOrders(sdk, account) {
       let sized = sizeFor(stops, price);
       let volume = sized.volume;
       if (!volume) {
+        // O lote mínimo acima do teto não é uma falha de envio: a ordem não pode ser
+        // executada com o capital da conta e fica registada como ignorada.
+        const tooBig = /lote mínimo/.test(String(sized.reason ?? ""));
         await sdk.entities.MtOrder.update(order.id, {
-          status: "rejected",
+          status: tooBig ? "cancelled" : "rejected",
           message: `não enviada: ${sized.reason}`.slice(0, 160),
         });
-        failed += 1;
+        if (tooBig) skipped += 1;
+        else failed += 1;
         continue;
       }
 
@@ -555,7 +574,14 @@ export async function dispatchCloudOrders(sdk, account) {
     }
   }
 
-  return { sent, failed };
+  if (cacheDirty) {
+    await sdk.entities.MtAccount.update(account.id, {
+      unavailable_symbols: [...blocked].slice(0, 200),
+      symbol_specs_json: JSON.stringify(specs).slice(0, 8000),
+    }).catch(() => null);
+  }
+
+  return { sent, failed, skipped };
 }
 
 /** Traz saldo, equity e estado das posições da conta na nuvem. */

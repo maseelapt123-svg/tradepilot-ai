@@ -299,6 +299,7 @@ export async function runRobotCycle(sdk, key) {
   }
   const created = [];
   let bridged = 0;
+  let bridgeSkipped = 0;
   let trustedOpened = 0;
   let bridgeNote = null;
   for (const signal of chosen) {
@@ -343,7 +344,10 @@ export async function runRobotCycle(sdk, key) {
         robot: robot.key,
       });
       if (bridge.queued) bridged += 1;
-      else if (!bridged) bridgeNote = bridge.reason;
+      else {
+        bridgeSkipped += 1;
+        if (!bridgeNote) bridgeNote = bridge.reason;
+      }
     } catch {
       bridgeNote = "Ponte MetaTrader sem resposta";
     }
@@ -361,9 +365,9 @@ export async function runRobotCycle(sdk, key) {
           : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
   const cryptoNote = cryptoSkipped && created.length ? ` ${cryptoSkipped} sinal(is) de cripto ficaram fora do limite.` : "";
   const bridgeMessage = bridged
-    ? ` ${bridged} enviada(s) para o MT5.`
+    ? ` ${bridged} na fila do MT5.${bridgeSkipped ? ` ${bridgeSkipped} de fora (${bridgeNote}).` : ""}`
     : bridgeNote
-      ? ` MT5: ${bridgeNote}.`
+      ? ` MT5: ${bridgeSkipped} ordem(ns) de fora — ${bridgeNote}.`
       : "";
 
   return finish({

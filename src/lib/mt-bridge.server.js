@@ -4,6 +4,9 @@
  * por isso o risco viaja como percentagem + níveis e o volume é calculado lá.
  */
 
+import { getMarket } from "@/lib/markets";
+import { trustedSymbols } from "@/lib/trusted-pairs";
+
 export const MT_DEFAULT_SETTINGS = {
   enabled: false,
   mode: "demo",
@@ -31,6 +34,15 @@ export function mtDayKey() {
 
 export function mtOpenStatuses() {
   return ["pending", "sent", "filled"];
+}
+
+/** Especificações do broker já vistas, por símbolo do sinal (lote mínimo e contrato). */
+export function parseSpecs(json) {
+  try {
+    return JSON.parse(json || "{}");
+  } catch {
+    return {};
+  }
 }
 
 export function mtSpreads(account) {
@@ -89,9 +101,36 @@ export async function queueSignalOrder(sdk, signal) {
   const price = Number(signal.price);
   if (!(price > 0)) return { queued: false, reason: "Sem cotação para o par" };
 
-  const long = signal.side === "long";
-  const sl = Number(signal.sl) > 0 ? Number(signal.sl) : stopFor(signal.side, price);
+  // Convenção única de lado: os padrões usam bull/bear, as entradas usam long/short.
+  const side = signal.side === "long" || signal.side === "bull" ? "long" : "short";
+  const long = side === "long";
+  const sl = Number(signal.sl) > 0 ? Number(signal.sl) : stopFor(side, price);
   const riskDistance = Math.abs(price - sl);
+
+  // Pares que o broker já recusou por não existirem: não voltam a entrar na fila.
+  if ((current.unavailable_symbols ?? []).includes(signal.symbol)) {
+    return { queued: false, reason: `${signal.symbol} não existe no broker` };
+  }
+
+  // Lote mínimo do broker: quando já arrisca mais do que o teto da conta, a ordem
+  // nunca chegaria a ser executada — fica de fora da fila em vez de falhar no envio.
+  const spec = parseSpecs(current.symbol_specs_json)[signal.symbol];
+  const equity = Number(current.equity ?? current.balance) || 0;
+  if (spec && equity > 0 && riskDistance > 0) {
+    const minLot = Number(spec.minVolume) || 0;
+    const contract = Number(spec.contractSize) || 0;
+    const cap = getMarket(signal.symbol)?.market === "indices" ? 4 : 2;
+    const minRisk = minLot > 0 && contract > 0 ? ((minLot * riskDistance * contract) / equity) * 100 : 0;
+    if (minRisk > cap) {
+      const trusted = await trustedSymbols(sdk, current.created_by_id).catch(() => new Map());
+      if (!trusted.has(signal.symbol)) {
+        return {
+          queued: false,
+          reason: `${signal.symbol}: lote mínimo arriscaria ${minRisk.toFixed(1)}% (máx. ${cap}%)`,
+        };
+      }
+    }
+  }
   const tp =
     Number(signal.tp) > 0
       ? Number(signal.tp)
@@ -99,7 +138,7 @@ export async function queueSignalOrder(sdk, signal) {
 
   const order = await sdk.entities.MtOrder.create({
     symbol: signal.symbol,
-    side: signal.side,
+    side,
     status: "pending",
     mode: current.mode ?? "demo",
     robot: signal.robot ?? "manual",
