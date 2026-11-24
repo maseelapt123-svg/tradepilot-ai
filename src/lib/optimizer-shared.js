@@ -33,39 +33,37 @@ const MAX_PER_STRATEGY = 2;
 const MAX_PER_TIMEFRAME = 3;
 
 /**
- * Plano de setups: parte das vias aprovadas (a escolhida e a alternativa de cada
- * setup) e divide os alvos por timeframe — cada (estratégia × timeframe) é uma
- * entrada com os seus pares. Fica com as entradas de melhor expectância, sem
- * repetir estratégia nem encher o robô com um só timeframe.
+ * Plano de setups: parte das setups aprovadas e divide os alvos por timeframe —
+ * cada (estratégia × timeframe) é uma entrada com os seus pares. Fica com as
+ * entradas de melhor expectância, sem repetir estratégia nem encher o robô com
+ * um só timeframe.
  */
 export function buildSetupPlan(results = []) {
   const candidates = [];
-  for (const row of results) {
-    for (const route of [row, row.alt]) {
-      if (!route || !(route.targets?.length > 0)) continue;
-      const config = CONFIGS[route.configIndex];
-      if (!config) continue;
-      const byTimeframe = new Map();
-      route.targets.forEach((key) => {
-        const [symbol, tf] = key.split("|");
-        if (!symbol || !tf) return;
-        const list = byTimeframe.get(tf) ?? [];
-        list.push(symbol);
-        byTimeframe.set(tf, list);
+  for (const route of results) {
+    if (!(route.targets?.length > 0)) continue;
+    const config = CONFIGS[route.configIndex];
+    if (!config) continue;
+    const byTimeframe = new Map();
+    route.targets.forEach((key) => {
+      const [symbol, tf] = key.split("|");
+      if (!symbol || !tf) return;
+      const list = byTimeframe.get(tf) ?? [];
+      list.push(symbol);
+      byTimeframe.set(tf, list);
+    });
+    byTimeframe.forEach((pairs, tf) => {
+      candidates.push({
+        n: route.n,
+        name: route.name ?? `Setup ${route.n}`,
+        tf,
+        stopAtr: config.stopAtr,
+        rr: config.rr,
+        pairs: [...new Set(pairs)],
+        expectancy: route.expectancy ?? 0,
+        approved: Boolean(route.approved),
       });
-      byTimeframe.forEach((pairs, tf) => {
-        candidates.push({
-          n: route.n,
-          name: route.name ?? row.name,
-          tf,
-          stopAtr: config.stopAtr,
-          rr: config.rr,
-          pairs: [...new Set(pairs)],
-          expectancy: route.expectancy ?? 0,
-          approved: Boolean(route.approved),
-        });
-      });
-    }
+    });
   }
 
   candidates.sort((a, b) => Number(b.approved) - Number(a.approved) || b.expectancy - a.expectancy);

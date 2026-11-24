@@ -41,9 +41,7 @@ export default function OptimizerRunner() {
 
   const run = mutation.data ?? query.data;
   const results = run?.results ?? [];
-  const visible = onlyApproved
-    ? results.filter((item) => item.approved || item.alt?.approved)
-    : results;
+  const visible = onlyApproved ? results.filter((item) => item.approved) : results;
 
   return (
     <section className="rounded-2xl border border-border bg-card/50 p-3.5">
@@ -86,16 +84,7 @@ export default function OptimizerRunner() {
       {run ? (
         <div className="mt-3 space-y-3">
           <div className="grid grid-cols-3 gap-2 border-t border-border/60 pt-3">
-            <Metric
-              label="Aprovadas"
-              value={`${run.approved}/${STRATEGY_COUNT}`}
-              tone="text-primary"
-              hint={
-                run.approved_alt
-                  ? `${run.approved_main} na via escolhida · ${run.approved_alt} na outra via`
-                  : undefined
-              }
-            />
+            <Metric label="Aprovadas" value={`${run.approved}/${STRATEGY_COUNT}`} tone="text-primary" />
             <Metric label="Combinações" value={Number(run.combinations ?? 0).toLocaleString("pt-PT")} />
             <Metric label="Duração" value={`${((run.duration_ms ?? 0) / 1000).toFixed(1)}s`} />
           </div>
