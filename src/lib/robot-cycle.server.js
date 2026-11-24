@@ -210,8 +210,25 @@ export async function runRobotCycle(sdk, key) {
     return { strict: chosenStrict, chosen: chosenStrict.length ? chosenStrict : rank(fallback) };
   };
 
-  const openSymbols = new Set(view.open.filter((p) => !closedIds.has(p.id)).map((p) => p.symbol));
-  const free = (signals) => signals.filter((signal) => !openSymbols.has(signal.symbol));
+  // Um setup por par: o mesmo par pode receber entradas de setups diferentes, mas não
+  // duas da mesma estratégia — assim cabem mais setups no par sem duplicar a aposta.
+  const openBySymbol = new Map();
+  view.open
+    .filter((p) => !closedIds.has(p.id))
+    .forEach((p) => {
+      const entry = openBySymbol.get(p.symbol) ?? { sides: new Set(), setups: new Set() };
+      entry.sides.add(p.side);
+      entry.setups.add(p.strategy ?? "");
+      openBySymbol.set(p.symbol, entry);
+    });
+  const free = (signals) =>
+    signals.filter((signal) => {
+      const open = openBySymbol.get(signal.symbol);
+      if (!open) return true;
+      if (open.setups.has(signal.strategy ?? "")) return false;
+      // Duas entradas opostas no mesmo par anulavam-se uma à outra.
+      return !open.sides.has(signal.direction === "long" ? "short" : "long");
+    });
 
   let scanned = tradable;
   let scored;
@@ -262,15 +279,24 @@ export async function runRobotCycle(sdk, key) {
   // Cada grade é verificada antes de entrar: só sinais que passam o filtro ocupam
   // grades. Quando o filtro teve de ser alargado entra apenas o melhor, para não
   // encher as 15 grades com entradas fracas só porque há espaço.
-  const chosen = candidates.slice(0, strict.length ? slots : Math.min(slots, 2)).filter((signal) => {
-    if (signal.market !== "cripto") return true;
-    if (!cryptoSlots) {
-      cryptoSkipped += 1;
-      return false;
+  const shortlist = candidates.slice(0, strict.length ? slots : Math.min(slots, 2));
+  const chosen = [];
+  // Vários setups no mesmo par: dois deles nunca ficam um contra o outro.
+  const cycleSides = new Map();
+  for (const signal of shortlist) {
+    const sides = cycleSides.get(signal.symbol) ?? new Set();
+    if (sides.has(signal.direction === "long" ? "short" : "long")) continue;
+    if (signal.market === "cripto") {
+      if (!cryptoSlots) {
+        cryptoSkipped += 1;
+        continue;
+      }
+      cryptoSlots -= 1;
     }
-    cryptoSlots -= 1;
-    return true;
-  });
+    sides.add(signal.direction);
+    cycleSides.set(signal.symbol, sides);
+    chosen.push(signal);
+  }
   const created = [];
   let bridged = 0;
   let trustedOpened = 0;

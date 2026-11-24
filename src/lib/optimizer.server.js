@@ -315,11 +315,39 @@ function robustPattern(map, label) {
   return good >= MIN_PATTERN_TFS;
 }
 
-// A regra que aprovou o setup: acerto acima de 60% ou lucro acima de 500%. Serve
-// só para a etiqueta — cada setup entra uma vez, com a configuração que cumpre
-// melhor a regra.
-function routeOf(stats) {
+// A regra que aprovou esta configuração: acerto acima de 60% ou lucro acima de 500%.
+function routeTag(stats) {
   return stats.winRate >= MIN_WIN_RATE ? "acerto" : "lucro";
+}
+
+// Uma das duas vias de um setup, com os seus próprios números e alvos. As duas
+// entram no plano dos robôs: uma pode ganhar por acerto e a outra por lucro.
+function routeOf(candidate, datasets) {
+  const stats = summarize(candidate.bucket);
+  const oos = oosStats(candidate.bucket);
+  const targets = profitableTargets(candidate.bucket, datasets);
+  const positiveSymbols = [...candidate.bucket.bySymbol.values()].filter(
+    (row) => row.trades >= MIN_PAIR_TRADES && row.netR > 0,
+  ).length;
+  return {
+    route: routeTag(stats),
+    configIndex: candidate.configIndex,
+    config: `${candidate.config.stopAtr}× ATR · R:R ${candidate.config.rr}`,
+    trades: stats.trades,
+    winRate: stats.winRate,
+    netPct: stats.netPct,
+    expectancy: stats.expectancy,
+    pair: targets[0] ? targets[0].replace("|", " · ") : bestPair(candidate.bucket),
+    targets,
+    target_count: targets.length,
+    oos,
+    approved:
+      candidate.trades >= MIN_TRADES &&
+      oos.ok &&
+      positiveSymbols >= 3 &&
+      meetsRule(stats) &&
+      stats.netPct > 0,
+  };
 }
 
 function tagRows(map, min) {
@@ -378,6 +406,10 @@ export async function runOptimizer() {
     });
 
     let chosen = null;
+    // As duas vias deste setup, guardadas em separado: a de acerto alto (acima de
+    // 60%) e a de lucro alto (acima de 500%).
+    let highWin = null;
+    let highProfit = null;
     CONFIGS.forEach((config, configIndex) => {
       const bucket = buckets[configIndex];
       if (!bucket || !bucket.trades) return;
@@ -385,6 +417,14 @@ export async function runOptimizer() {
       const profit = usedProfit(bucket, datasets);
       const oos = oosStats(bucket);
       const candidate = { config, configIndex, stats, profit, oos, trades: bucket.trades, bucket };
+
+      const usable = bucket.trades >= MIN_TRADES && oos.ok;
+      if (usable && stats.winRate >= MIN_WIN_RATE && (!highWin || profit.expectancy > highWin.profit.expectancy)) {
+        highWin = candidate;
+      }
+      if (usable && stats.netPct >= BIG_PROFIT_PCT && (!highProfit || profit.expectancy > highProfit.profit.expectancy)) {
+        highProfit = candidate;
+      }
 
       if (!chosen) {
         chosen = candidate;
@@ -421,9 +461,15 @@ export async function runOptimizer() {
         target_count: 0,
         approved: false,
         route: null,
+        alt: null,
       });
       continue;
     }
+
+    // A outra via: a de acerto alto se a escolhida for a de lucro alto, e vice-versa.
+    const routes = [highWin, highProfit].filter((item) => item && item.configIndex !== chosen.configIndex);
+    routes.sort((a, b) => b.profit.expectancy - a.profit.expectancy);
+    const alt = routes[0] ? routeOf(routes[0], datasets) : null;
 
     // Releitura da configuração escolhida: ganhos e perdas do mesmo setup, para se
     // ver o que distingue as entradas que ganham das que perdem. É esta comparação
@@ -483,7 +529,8 @@ export async function runOptimizer() {
         positiveSymbols >= 3 &&
         meetsRule(chosen.stats) &&
         chosen.stats.netPct > 0,
-      route: routeOf(chosen.stats),
+      route: routeTag(chosen.stats),
+      alt,
     });
   }
 
@@ -509,6 +556,10 @@ export async function runOptimizer() {
     .slice(0, 8);
 
   const approvedList = ranked.filter((item) => item.approved);
+  // Aprovadas: cada setup conta uma vez, quer passe pela via escolhida quer pela outra.
+  const approvedMain = approvedList.length;
+  const approvedAlt = ranked.filter((item) => item.alt?.approved).length;
+  const approvedDistinct = approvedMain + ranked.filter((item) => !item.approved && item.alt?.approved).length;
   const top = approvedList[0] ?? ranked[0];
   combos.sort((a, b) => b.netPct - a.netPct);
   const topCombos = combos.slice(0, 12);
@@ -520,7 +571,9 @@ export async function runOptimizer() {
     ran_at: new Date().toISOString(),
     scope: `${STRATEGIES.length} estratégias × ${new Set(datasets.map((dataset) => dataset.asset.symbol)).size} pares × ${TIMEFRAMES.length} timeframes`,
     combinations: STRATEGIES.length * datasets.length * CONFIGS.length,
-    approved: approvedList.length,
+    approved: approvedDistinct,
+    approved_main: approvedMain,
+    approved_alt: approvedAlt,
     positive: ranked.filter((item) => item.target_count > 0).length,
     targets_total: ranked.reduce((sum, item) => sum + item.target_count, 0),
     best: top

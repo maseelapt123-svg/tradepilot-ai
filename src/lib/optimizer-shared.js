@@ -27,43 +27,46 @@ export function persistOptimizerRun(sdk, run) {
 const CONFIGS = OPTIMIZER.stopAtr.flatMap((stopAtr) => OPTIMIZER.rr.map((rr) => ({ stopAtr, rr })));
 
 // Quantos setups o robô passa a seguir: várias estratégias, cada uma no seu
-// timeframe, com os pares onde essa combinação deu lucro.
-const MAX_ENTRIES = 10;
-const MAX_PER_STRATEGY = 2;
-const MAX_PER_TIMEFRAME = 3;
+// timeframe, com os pares onde essa combinação deu lucro. As duas vias de cada
+// setup entram como entradas próprias, por isso há mais setups por par.
+const MAX_ENTRIES = 18;
+const MAX_PER_STRATEGY = 6;
+const MAX_PER_TIMEFRAME = 6;
 
 /**
- * Plano de setups: parte das setups aprovadas e divide os alvos por timeframe —
- * cada (estratégia × timeframe) é uma entrada com os seus pares. Fica com as
- * entradas de melhor expectância, sem repetir estratégia nem encher o robô com
- * um só timeframe.
+ * Plano de setups: parte das duas vias de cada setup (a de acerto alto e a de lucro
+ * alto) e divide os alvos por timeframe — cada (estratégia × timeframe × configuração)
+ * é uma entrada com os seus pares. Fica com as entradas de melhor expectância, sem
+ * repetir a mesma configuração nem encher o robô com um só timeframe.
  */
 export function buildSetupPlan(results = []) {
   const candidates = [];
-  for (const route of results) {
-    if (!(route.targets?.length > 0)) continue;
-    const config = CONFIGS[route.configIndex];
-    if (!config) continue;
-    const byTimeframe = new Map();
-    route.targets.forEach((key) => {
-      const [symbol, tf] = key.split("|");
-      if (!symbol || !tf) return;
-      const list = byTimeframe.get(tf) ?? [];
-      list.push(symbol);
-      byTimeframe.set(tf, list);
-    });
-    byTimeframe.forEach((pairs, tf) => {
-      candidates.push({
-        n: route.n,
-        name: route.name ?? `Setup ${route.n}`,
-        tf,
-        stopAtr: config.stopAtr,
-        rr: config.rr,
-        pairs: [...new Set(pairs)],
-        expectancy: route.expectancy ?? 0,
-        approved: Boolean(route.approved),
+  for (const row of results) {
+    for (const route of [row, row.alt]) {
+      if (!route || !(route.targets?.length > 0)) continue;
+      const config = CONFIGS[route.configIndex];
+      if (!config) continue;
+      const byTimeframe = new Map();
+      route.targets.forEach((key) => {
+        const [symbol, tf] = key.split("|");
+        if (!symbol || !tf) return;
+        const list = byTimeframe.get(tf) ?? [];
+        list.push(symbol);
+        byTimeframe.set(tf, list);
       });
-    });
+      byTimeframe.forEach((pairs, tf) => {
+        candidates.push({
+          n: route.n,
+          name: route.name ?? row.name,
+          tf,
+          stopAtr: config.stopAtr,
+          rr: config.rr,
+          pairs: [...new Set(pairs)],
+          expectancy: route.expectancy ?? 0,
+          approved: Boolean(route.approved),
+        });
+      });
+    }
   }
 
   candidates.sort((a, b) => Number(b.approved) - Number(a.approved) || b.expectancy - a.expectancy);
@@ -71,14 +74,51 @@ export function buildSetupPlan(results = []) {
   const plan = [];
   const perStrategy = new Map();
   const perTimeframe = new Map();
-  for (const item of candidates) {
-    if (plan.length >= MAX_ENTRIES) break;
-    if ((perStrategy.get(item.n) ?? 0) >= MAX_PER_STRATEGY) continue;
-    if ((perTimeframe.get(item.tf) ?? 0) >= MAX_PER_TIMEFRAME) continue;
-    if (plan.some((entry) => entry.n === item.n && entry.tf === item.tf)) continue;
+  const taken = new Set();
+  const slotKey = (item) => `${item.n}|${item.tf}|${item.stopAtr}|${item.rr}`;
+  const add = (item) => {
     plan.push(item);
+    taken.add(slotKey(item));
     perStrategy.set(item.n, (perStrategy.get(item.n) ?? 0) + 1);
     perTimeframe.set(item.tf, (perTimeframe.get(item.tf) ?? 0) + 1);
+  };
+  const fits = (item) =>
+    (perStrategy.get(item.n) ?? 0) < MAX_PER_STRATEGY &&
+    (perTimeframe.get(item.tf) ?? 0) < MAX_PER_TIMEFRAME &&
+    !taken.has(slotKey(item));
+
+  // Agrupado por setup: as duas vias de um setup entram juntas, antes de se passar ao
+  // setup seguinte, para o plano não ficar só com as vias de melhor expectância.
+  const groups = new Map();
+  candidates.forEach((item) => {
+    const list = groups.get(item.n) ?? [];
+    list.push(item);
+    groups.set(item.n, list);
+  });
+  const ordered = [...groups.values()].sort(
+    (a, b) => Number(b[0].approved) - Number(a[0].approved) || (b[0].expectancy ?? 0) - (a[0].expectancy ?? 0),
+  );
+
+  // Primeira passagem: em cada setup, cada via (acerto alto e lucro alto) entra com o
+  // seu melhor timeframe — é assim que as duas vias ficam no plano.
+  const routes = new Set();
+  for (const group of ordered) {
+    if (plan.length >= MAX_ENTRIES) break;
+    for (const item of group) {
+      if (plan.length >= MAX_ENTRIES) break;
+      const route = `${item.n}|${item.stopAtr}|${item.rr}`;
+      if (routes.has(route) || !fits(item)) continue;
+      routes.add(route);
+      add(item);
+    }
+  }
+  // Segunda passagem: completa com os outros timeframes de cada via.
+  for (const group of ordered) {
+    for (const item of group) {
+      if (plan.length >= MAX_ENTRIES) break;
+      if (taken.has(slotKey(item)) || !fits(item)) continue;
+      add(item);
+    }
   }
   return plan;
 }

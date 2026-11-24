@@ -56,6 +56,22 @@ export default function OptimizerResultRow({ result }) {
         <Net route={result} />
         <StatusBadge approved={result.approved} trades={result.trades} />
       </div>
+
+      {result.alt ? (
+        <div className="mt-1.5 flex items-center gap-2.5 border-l border-border/70 pl-2">
+          <span className="w-5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-mono text-[8.5px] uppercase tracking-[0.14em] text-primary/80">
+              {ROUTE_LABEL[result.alt.route] ?? "outra via"}
+            </p>
+            <p className="mt-0.5 truncate font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
+              {result.alt.config} · {result.alt.target_count ?? 0} alvos
+            </p>
+          </div>
+          <Net route={result.alt} />
+          <StatusBadge approved={result.alt.approved} trades={result.alt.trades} />
+        </div>
+      ) : null}
     </div>
   );
 }
