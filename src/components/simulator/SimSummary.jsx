@@ -75,7 +75,8 @@ export default function SimSummary({ run }) {
       </p>
       <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">
         risco 1% · máx. {run.settings.max_risk_pct ?? 6}% em aberto · travão diário{" "}
-        {run.settings.max_daily_loss_pct ?? 10}% · confirmações ≥ {run.settings.min_votes ?? 10} · R:R com piso por mercado
+        {run.settings.max_daily_loss_pct ?? 10}% · objetivo diário {run.settings.daily_target_pct ?? 3}% · confirmações ≥{" "}
+        {run.settings.min_votes ?? 10} · R:R com piso por mercado
       </p>
       {run.live_share < 100 ? (
         <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">

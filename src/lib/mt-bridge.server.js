@@ -39,6 +39,10 @@ export const RR_FLOOR = { forex: 2, indices: 2, metais: 3, cripto: 3, acoes: 2 }
 // aqui: 50% num dia é a conta toda e não há estratégia que recupere disso.
 export const MT_MAX_DAILY_LOSS_PCT = 10;
 
+// Objetivo de lucro do dia, sobre o capital de abertura. Quando é atingido o robô para:
+// um dia que já deu o objetivo não se arrisca outra vez até à meia-noite.
+export const MT_DAILY_TARGET_PCT = 3;
+
 export function newBridgeToken() {
   return globalThis.crypto?.randomUUID?.().replace(/-/g, "") ?? `${Date.now()}${Math.random()}`.replace(/\./g, "");
 }
@@ -63,6 +67,17 @@ export function dailyStopReached(account) {
   if (!(start > 0) || !(equity > 0)) return false;
   const limit = Math.min(Number(account.max_daily_loss_pct ?? 3), MT_MAX_DAILY_LOSS_PCT) / 100;
   return equity <= start * (1 - limit);
+}
+
+/** O dia já deu o objetivo de lucro? Nesse caso não se abre mais nada. */
+export function dailyTargetReached(account) {
+  if (!account || !account.enabled || !account.auto_send) return false;
+  if (account.day_key !== mtDayKey()) return false;
+  const start = Number(account.day_start_balance ?? account.balance);
+  const equity = Number(account.equity);
+  if (!(start > 0) || !(equity > 0)) return false;
+  const target = Math.max(Number(account.daily_target_pct ?? MT_DAILY_TARGET_PCT), 0.5) / 100;
+  return equity >= start * (1 + target);
 }
 
 /** Especificações do broker já vistas, por símbolo do sinal (lote mínimo e contrato). */
@@ -152,6 +167,11 @@ export async function queueSignalOrder(sdk, signal) {
   const lossLimit = Math.min(Number(current.max_daily_loss_pct ?? 3), MT_MAX_DAILY_LOSS_PCT) / 100;
   if (startBalance && current.equity && current.equity <= startBalance * (1 - lossLimit)) {
     return { queued: false, reason: `Limite de perda diária atingido (${(lossLimit * 100).toFixed(0)}%)` };
+  }
+
+  const targetPct = Math.max(Number(current.daily_target_pct ?? MT_DAILY_TARGET_PCT), 0.5);
+  if (startBalance && current.equity && current.equity >= startBalance * (1 + targetPct / 100)) {
+    return { queued: false, reason: `Objetivo do dia cumprido (+${targetPct}%)` };
   }
 
   // Convenção única de lado: os padrões usam bull/bear, as entradas usam long/short.

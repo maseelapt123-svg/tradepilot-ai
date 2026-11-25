@@ -1,6 +1,13 @@
 import { MARKETS } from "@/lib/markets";
 import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
-import { MT_MAX_DAILY_LOSS_PCT, dailyStopReached, loadMtAccount, queueSignalOrder } from "@/lib/mt-bridge.server";
+import {
+  MT_DAILY_TARGET_PCT,
+  MT_MAX_DAILY_LOSS_PCT,
+  dailyStopReached,
+  dailyTargetReached,
+  loadMtAccount,
+  queueSignalOrder,
+} from "@/lib/mt-bridge.server";
 import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.server";
 import { scanPlan } from "@/lib/plan-scan.server";
 import { decodePlan } from "@/lib/setup-plan";
@@ -139,6 +146,24 @@ export async function runRobotCycle(sdk, key) {
     });
   }
 
+  // Objetivo do dia: 3% sobre o capital de abertura. Atingido o objetivo o robô para e
+  // o ganho fica fechado — é isto que impede que um dia bom acabe no vermelho.
+  const targetPct = Math.max(Number(account?.daily_target_pct ?? MT_DAILY_TARGET_PCT), 0.5);
+  if (dailyTargetReached(account)) {
+    return finish({
+      opened: 0,
+      evaluated: 0,
+      message: `Objetivo do dia cumprido (+${targetPct}%). O robô para hoje para não devolver o ganho.${closedNote}`,
+    });
+  }
+  // Enquanto o dia está abaixo do objetivo o robô entra com mais folga: uma confirmação
+  // menos no filtro e mais duas entradas por ciclo, para chegar aos 3% no mesmo dia.
+  const goalOpen =
+    !(Number(account?.day_start_balance) > 0) ||
+    !(Number(account?.equity) > 0) ||
+    Number(account.equity) < Number(account.day_start_balance) * (1 + targetPct / 100);
+  const newPerCycle = goalOpen ? MAX_NEW_PER_CYCLE + 2 : MAX_NEW_PER_CYCLE;
+
   const openOfRobot = view.open.filter((p) => p.robot === robot.key && !closedIds.has(p.id)).length;
   const slots = robot.max_positions > 0 ? Math.max(robot.max_positions - openOfRobot, 0) : 8;
   if (!slots) return finish({ opened: 0, evaluated: 0, message: `Limite de posições atingido.${closedNote}` });
@@ -193,9 +218,12 @@ export async function runRobotCycle(sdk, key) {
       .filter(alignedWithQuote)
       .sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
 
-  const minC = robot.min_confirmations ?? 9;
+  // Abaixo do objetivo do dia o filtro desce uma confirmação; cumprido o objetivo o robô
+  // já parou acima, por isso este afrouxar nunca se acumula com o dia ganho.
+  const relax = goalOpen ? 1 : 0;
+  const minC = Math.max((robot.min_confirmations ?? 9) - relax, 6);
   // Força mínima do movimento, aprendida com o histórico de cada robô.
-  const minSniper = robot.min_sniper ?? 12;
+  const minSniper = Math.max((robot.min_sniper ?? 12) - relax, 9);
   // Padrões de velas: os que dão greens entram primeiro, os que dão reds ficam de fora.
   const preferPatterns = new Set(robot.prefer_patterns ?? []);
   const avoidPatterns = new Set(robot.avoid_patterns ?? []);
@@ -339,7 +367,7 @@ export async function runRobotCycle(sdk, key) {
   // encher as 15 grades com entradas fracas só porque há espaço.
   const shortlist = candidates.slice(
     0,
-    Math.min(strict.length ? slots * MAX_PER_PAIR : Math.min(slots, 2), MAX_NEW_PER_CYCLE),
+    Math.min(strict.length ? slots * MAX_PER_PAIR : Math.min(slots, 2), newPerCycle),
   );
   const chosen = [];
   // Vários setups no mesmo par: o par aceita até MAX_PER_PAIR entradas no mesmo ciclo,

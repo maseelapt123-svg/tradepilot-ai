@@ -23,6 +23,9 @@ const MAX_OPEN = 30;
 // mínimo de confirmações que o robô exige antes de entrar.
 const MAX_RISK_PCT = 6;
 const MAX_DAILY_LOSS_PCT = 10;
+// Objetivo do dia: cumprido o lucro de 3% sobre o capital de abertura, o dia fecha e
+// não se abrem mais posições — o ganho fica garantido.
+const DAILY_TARGET_PCT = 3;
 const MAX_CRYPTO_GRADES = 2;
 const MIN_VOTES = 10;
 const MIN_BARS = 24;
@@ -313,13 +316,14 @@ function resetDay(day, at, balance) {
   day.key = key;
   day.start = balance;
   day.stopped = false;
+  day.done = false;
 }
 
 // Regras da conta real: travão diário, teto de risco em aberto, limite de grades de
 // cripto e uma posição por par. Sem isto o simulado abria trinta posições a 1% e
 // deixava o dia correr até ao fim.
 function accountAllows(open, trade, day) {
-  if (day.stopped) return false;
+  if (day.stopped || day.done) return false;
   if (open.length >= MAX_OPEN) return false;
   if ((open.length + 1) * RISK_PCT > MAX_RISK_PCT) return false;
   if (open.some((position) => position.symbol === trade.symbol)) return false;
@@ -411,6 +415,7 @@ export async function runSimulation(config) {
 
       balance = Math.max(balance + pnl, 0);
       if (day.start > 0 && balance <= day.start * (1 - MAX_DAILY_LOSS_PCT / 100)) day.stopped = true;
+      if (day.start > 0 && balance >= day.start * (1 + DAILY_TARGET_PCT / 100)) day.done = true;
       if (pnl > 0) {
         wins += 1;
         gain += pnl;
@@ -529,6 +534,7 @@ export async function runSimulation(config) {
       max_open: MAX_OPEN,
       max_risk_pct: MAX_RISK_PCT,
       max_daily_loss_pct: MAX_DAILY_LOSS_PCT,
+      daily_target_pct: DAILY_TARGET_PCT,
       min_votes: MIN_VOTES,
       manage: manageKey,
     },
@@ -564,6 +570,7 @@ function simulateVariant(trades, variant, config) {
 
     balance = Math.max(balance + pnl, 0);
     if (day.start > 0 && balance <= day.start * (1 - MAX_DAILY_LOSS_PCT / 100)) day.stopped = true;
+    if (day.start > 0 && balance >= day.start * (1 + DAILY_TARGET_PCT / 100)) day.done = true;
     if (pnl > 0) {
       wins += 1;
       gain += pnl;

@@ -134,6 +134,10 @@
       "type": "number",
       "default": 3
     },
+    "daily_target_pct": {
+      "type": "number",
+      "default": 3
+    },
     "max_spread_points": {
       "type": "number",
       "default": 30
