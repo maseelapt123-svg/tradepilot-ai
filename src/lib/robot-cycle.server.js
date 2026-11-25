@@ -20,8 +20,29 @@ import { weakSetup } from "@/lib/live-edge";
 const TP1_R = 1;
 const TP1_PART = 0.15;
 // Grades de cripto em simultâneo: os pares andam juntos, por isso várias grades no
-// mesmo sentido são uma só aposta e uma subida leva-as todas de uma vez.
-const CRYPTO_MAX_GRADES = 2;
+// mesmo sentido são uma só aposta e uma subida leva-as todas de uma vez. A cripto é o
+// mercado que paga mais por entrada, por isso tem mais espaço do que os outros.
+const CRYPTO_MAX_GRADES = 4;
+
+// Mercado com amostra suficiente e resultado negativo na conta não recebe entradas
+// novas: estava a gastar as vagas e o risco que fazem falta aos mercados que pagam.
+const MARKET_MIN_TRADES = 40;
+
+function losingMarkets(closed = []) {
+  const byMarket = new Map();
+  for (const row of closed) {
+    if (!row.market) continue;
+    const current = byMarket.get(row.market) ?? { trades: 0, pnl: 0 };
+    current.trades += 1;
+    current.pnl += Number(row.pnl) || 0;
+    byMarket.set(row.market, current);
+  }
+  return new Set(
+    [...byMarket.entries()]
+      .filter(([, stats]) => stats.trades >= MARKET_MIN_TRADES && stats.pnl < 0)
+      .map(([market]) => market),
+  );
+}
 // Várias entradas no mesmo par: cada setup válido pode abrir a sua, até este limite.
 const MAX_PER_PAIR = 3;
 // Entradas novas por ciclo. Com 2% de risco em cada, três já enchem o teto de 6% de
@@ -181,7 +202,13 @@ export async function runRobotCycle(sdk, key) {
         ? MARKETS.filter((asset) => chosenPairs.includes(asset.symbol))
         : MARKETS
       : MARKETS.filter((asset) => chosenPairs.includes(asset.symbol));
-  const tradable = universe.filter((asset) => !avoid.has(asset.symbol));
+  let tradable = universe.filter((asset) => !avoid.has(asset.symbol));
+  // Onde o dinheiro está a ser ganho: um mercado que está a dar prejuízo na conta fica
+  // de fora das entradas novas até voltar ao positivo. Sem nenhum mercado a pagar, o
+  // robô não fica parado — segue com o universo todo.
+  const losing = losingMarkets(view.closed);
+  const paying = tradable.filter((asset) => !losing.has(asset.market));
+  if (paying.length) tradable = paying;
 
   if (!tradable.length) {
     return finish({
@@ -472,6 +499,10 @@ export async function runRobotCycle(sdk, key) {
             : `Nenhum dos ${planEntries.length} setups deu sinal em ${scanned.length} pares.${closedNote}`
           : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
   const cryptoNote = cryptoSkipped && created.length ? ` ${cryptoSkipped} sinal(is) de cripto ficaram fora do limite.` : "";
+  // Mercados de fora por estarem a perder na conta: fica dito, senão parece que o robô
+  // se esqueceu deles.
+  const marketNote =
+    paying.length && losing.size ? ` Fora das entradas: ${[...losing].join(", ")} (a perder na conta).` : "";
   // Motivos agregados: os dois mais frequentes, com contagem quando se repetem.
   const bridgeNote = skipReasons.size
     ? [...skipReasons.entries()]
@@ -492,7 +523,7 @@ export async function runRobotCycle(sdk, key) {
     scanned: scanned.length,
     evaluated: candidates.length,
     near: created.length ? null : near,
-    message: `${baseMessage}${cryptoNote}${bridgeMessage}`,
+    message: `${baseMessage}${cryptoNote}${marketNote}${bridgeMessage}`,
     positions: created,
   });
 }
