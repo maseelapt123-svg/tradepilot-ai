@@ -289,7 +289,9 @@ export function adaptStops(order, spec, price, widen = 1) {
   const point = Number(spec?.tickSize) > 0 ? Number(spec.tickSize) : 10 ** -digits;
   const level = Math.max(Number(spec?.stopsLevel) || 0, Number(spec?.freezeLevel) || 0);
   // Sem stopsLevel no símbolo fica um pip de folga: stops colados ao preço são recusados.
-  const minDistance = (level > 0 ? level * 1.2 : 10) * point * widen;
+  // O spread ao vivo também conta: um stop dentro do spread é recusado como inválido.
+  const spread = Math.abs(ask - bid);
+  const minDistance = Math.max((level > 0 ? level * 1.2 : 10) * point, spread * 2) * widen;
   const round = (value) => Number(value.toFixed(digits));
 
   let sl = Number(order.sl) || 0;
@@ -490,7 +492,11 @@ export async function dispatchCloudOrders(sdk, account) {
           volume,
           stopLoss: adapted.sl ?? undefined,
           takeProfit: adapted.tp ?? undefined,
-          comment: String(order.strategy ?? "Meridian").slice(0, 26),
+          // A MT4 só aceita comentários em latin1: travessões e sinais exóticos são removidos.
+          comment: String(order.strategy ?? "Meridian")
+            .replace(/[^\x20-\x7E\xA0-\xFF]/g, "")
+            .trim()
+            .slice(0, 26),
           magic: Number(account.magic) || 730045,
           slippage: Number(account.deviation_points) || 20,
         };
@@ -524,9 +530,12 @@ export async function dispatchCloudOrders(sdk, account) {
 
       // O preço mexe entre a leitura e a execução e o broker recusa os níveis. Nesse
       // caso os stops são refeitos com a cotação atual e mais folga, e tenta-se outra vez.
-      if (!accepted && /stop/i.test(String(result?.message ?? ""))) {
+      // Cada tentativa afasta mais os níveis do preço: há brokers que não publicam o
+      // stopsLevel do símbolo, e aí só uma folga maior passa a validação da MT4.
+      for (const widen of [3, 12]) {
+        if (accepted || !/stop/i.test(String(result?.message ?? ""))) break;
         const fresh = await readSymbolPrice(region, accountId, brokerSymbol).catch(() => price);
-        const wider = adaptStops(order, spec, fresh, 3);
+        const wider = adaptStops(order, spec, fresh, widen);
         const second = wider.reason ? { reason: wider.reason } : sizeFor(wider, fresh);
         if (!second.reason && second.volume) {
           const retry = await sendTrade(region, accountId, tradeFor(wider, second.volume));

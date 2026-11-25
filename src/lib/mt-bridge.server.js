@@ -110,10 +110,6 @@ export async function queueSignalOrder(sdk, signal) {
   ) {
     return { queued: false, reason: `Já existe ${signal.symbol} · ${signal.strategy ?? "Manual"} no MT5` };
   }
-  if (Number(signal.rr ?? 0) < Number(current.min_rr ?? 1.5)) {
-    return { queued: false, reason: "R:R abaixo do mínimo definido" };
-  }
-
   const price = Number(signal.price);
   if (!(price > 0)) return { queued: false, reason: "Sem cotação para o par" };
 
@@ -145,10 +141,14 @@ export async function queueSignalOrder(sdk, signal) {
       }
     }
   }
+  // O alvo nunca fica abaixo do R:R mínimo da conta: em vez de a ordem ficar de fora,
+  // o alvo é esticado até esse mínimo, mantendo o stop do sinal.
+  const minRr = Number(current.min_rr ?? 1.5) || 1.5;
+  const rr = Math.max(Number(signal.rr ?? 0), minRr);
+  const tpByRr = price + (long ? 1 : -1) * riskDistance * rr;
+  const givenTp = Number(signal.tp) > 0 ? Number(signal.tp) : null;
   const tp =
-    Number(signal.tp) > 0
-      ? Number(signal.tp)
-      : price + (long ? 1 : -1) * riskDistance * Number(signal.rr ?? 2);
+    givenTp == null ? tpByRr : long ? Math.max(givenTp, tpByRr) : Math.min(givenTp, tpByRr);
 
   const order = await sdk.entities.MtOrder.create({
     symbol: signal.symbol,
@@ -161,7 +161,7 @@ export async function queueSignalOrder(sdk, signal) {
     entry_hint: Number(price.toFixed(6)),
     sl: Number(sl.toFixed(6)),
     tp: Number(tp.toFixed(6)),
-    rr: Number(Number(signal.rr ?? 0).toFixed(2)),
+    rr: Number(rr.toFixed(2)),
     attempts: 0,
     expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
   });
