@@ -64,8 +64,18 @@ export async function listPositions(sdk) {
   return page?.items ?? [];
 }
 
+// Uma cotação a uma distância impossível da entrada é dado avariado (série simulada ou
+// fonte trocada): marcava a posição a um preço que não existe e inflacionava a conta.
+// Cripto mexe-se muito, por isso tem um limite próprio.
+const MARK_LIMIT = { cripto: 0.8 };
+const MARK_LIMIT_DEFAULT = 0.3;
+
 export function markPosition(position, quote) {
-  const markPrice = quote?.price ?? position.entry_price;
+  const entry = Number(position.entry_price) || 0;
+  const raw = Number(quote?.price);
+  const limit = MARK_LIMIT[position.market] ?? MARK_LIMIT_DEFAULT;
+  const sane = Number.isFinite(raw) && raw > 0 && entry > 0 && Math.abs(raw - entry) / entry <= limit;
+  const markPrice = sane ? raw : position.entry_price;
   const diff = position.side === "short" ? position.entry_price - markPrice : markPrice - position.entry_price;
   const pnl = diff * position.size;
   return {

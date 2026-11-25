@@ -153,11 +153,20 @@ export async function runRobotCycle(sdk, key) {
         ? robot.setup_timeframe
         : "1h";
   const scan = (assets) => mapLimit(assets, 6, (asset) => loadSignalBundle(asset, entryTf).catch(() => null));
+  // Uma série simulada (fonte em baixo) ou muito atrasada em relação à cotação real dava
+  // entradas a preços que já não existem: o alvo ficava atingido no ciclo seguinte e a
+  // conta crescia sem limite. Só entram séries reais e alinhadas com a cotação.
+  const alignedWithQuote = (signal) => {
+    const price = quoteMap.get(signal.symbol)?.price;
+    if (!price) return false;
+    return Math.abs(price - signal.price) / signal.price <= 0.01;
+  };
   const collect = (bundles) =>
     bundles
-      .filter(Boolean)
-      .map((b) => b.signal)
+      .filter((bundle) => bundle?.live)
+      .map((bundle) => bundle.signal)
       .filter((signal) => signal.direction !== "neutral")
+      .filter(alignedWithQuote)
       .sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
 
   const minC = robot.min_confirmations ?? 9;
@@ -240,7 +249,7 @@ export async function runRobotCycle(sdk, key) {
       ...entry,
       pairs: (entry.pairs ?? []).filter((symbol) => tradableSymbols.has(symbol)),
     }));
-    scored = await scanPlan(entries, tradable, { avoidPatterns });
+    scored = (await scanPlan(entries, tradable, { avoidPatterns })).filter(alignedWithQuote);
     strict = scored;
     candidates = free(scored);
   } else {
@@ -310,11 +319,17 @@ export async function runRobotCycle(sdk, key) {
   let bridgeNote = null;
   for (const signal of chosen) {
     const strong = trusted.has(signal.symbol);
+    // Entrada a mercado: os níveis do sinal são deslocados para a cotação atual, para que
+    // o alvo não esteja já atingido no momento em que a posição abre.
+    const entryPrice = quoteMap.get(signal.symbol)?.price ?? signal.price;
+    const offset = entryPrice - signal.price;
+    const stopLoss = signal.stop_loss != null ? signal.stop_loss + offset : null;
+    const takeProfit = signal.take_profit != null ? signal.take_profit + offset : null;
     const size = sizeByRisk(
       view.stats.equity,
       robot.risk_per_trade ?? 1,
-      signal.entry ?? signal.price,
-      signal.stop_loss ?? signal.price * 0.99,
+      entryPrice,
+      stopLoss ?? entryPrice * 0.99,
       strong,
     );
     if (strong) trustedOpened += 1;
@@ -324,9 +339,9 @@ export async function runRobotCycle(sdk, key) {
       market: signal.market,
       side: signal.direction,
       size,
-      entry_price: Number(signal.price.toFixed(6)),
-      stop_loss: signal.stop_loss ? Number(signal.stop_loss.toFixed(6)) : undefined,
-      take_profit: signal.take_profit ? Number(signal.take_profit.toFixed(6)) : undefined,
+      entry_price: Number(entryPrice.toFixed(6)),
+      stop_loss: stopLoss != null ? Number(stopLoss.toFixed(6)) : undefined,
+      take_profit: takeProfit != null ? Number(takeProfit.toFixed(6)) : undefined,
       status: "open",
       robot: robot.key,
       strategy: setupLabel(signal),
@@ -342,9 +357,9 @@ export async function runRobotCycle(sdk, key) {
       const bridge = await queueSignalOrder(sdk, {
         symbol: signal.symbol,
         side: signal.direction,
-        price: signal.price,
-        sl: signal.stop_loss,
-        tp: signal.take_profit,
+        price: entryPrice,
+        sl: stopLoss,
+        tp: takeProfit,
         rr: signal.rr,
         strategy: setupLabel(signal),
         robot: robot.key,

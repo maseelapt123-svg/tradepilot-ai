@@ -24,8 +24,9 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
   const loaded = new Map();
   await mapLimit(tasks, 6, async (task) => {
     try {
-      const { candles } = await loadCandles(bySymbol.get(task.symbol), task.tf);
-      if (!candles || candles.length < 60) return;
+      const { candles, live } = await loadCandles(bySymbol.get(task.symbol), task.tf);
+      // Série simulada não serve para negociar: os preços não correspondem ao mercado.
+      if (!live || !candles || candles.length < 60) return;
       loaded.set(task.key, { candles, ctx: buildContext(candles) });
     } catch {
       // série indisponível: o par fica de fora deste ciclo
