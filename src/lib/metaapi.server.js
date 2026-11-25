@@ -250,6 +250,10 @@ const MAX_RISK_PCT = 2;
 // Índices: o lote mínimo do broker costuma ficar acima dos 2% em contas pequenas,
 // por isso aí o mínimo é aceite — mas nunca acima deste teto.
 const INDEX_MAX_RISK_PCT = 4;
+// Teto de risco agregado: a soma do que todas as posições abertas arriscam até aos
+// seus stops. Com lote fixo de 0,01 em muitos pares, cada entrada parecia pequena
+// mas o conjunto chegava a arriscar metade da conta de uma só vez.
+const MAX_TOTAL_RISK_PCT = 6;
 /** Arredonda sempre para baixo, ao passo do broker: nunca subir o lote. */
 function stepDown(value, spec) {
   const step = Number(spec?.volumeStep) || 0.01;
@@ -382,6 +386,15 @@ function volumeFor(account, order, spec, price, indexLike = false) {
   };
 }
 
+/** Risco até ao stop, em moeda da conta, de uma posição já aberta. */
+function riskAtStop(entry, stop, volume, spec) {
+  const distance = Math.abs(Number(entry) - Number(stop));
+  const contract = Number(spec?.contractSize) || 0;
+  const size = Number(volume) || 0;
+  if (!(distance > 0) || !(size > 0) || !(contract > 0)) return 0;
+  return distance * size * contract;
+}
+
 /** Envia para a nuvem as ordens em fila que os robôs criaram. */
 export async function dispatchCloudOrders(sdk, account) {
   if (!account || account.connection !== "metaapi" || !account.metaapi_account_id) return { sent: 0, failed: 0 };
@@ -428,6 +441,18 @@ export async function dispatchCloudOrders(sdk, account) {
   const blocked = new Set(account.unavailable_symbols ?? []);
   const specs = parseSpecs(account.symbol_specs_json);
   let cacheDirty = false;
+
+  // Risco já em aberto: o que cada ordem enviada arrisca até ao seu stop.
+  const filled = await sdk.entities.MtOrder.filter({
+    status: "filled",
+    created_by_id: account.created_by_id,
+  });
+  let totalRisk = filled.reduce(
+    (sum, order) =>
+      sum + riskAtStop(order.filled_price ?? order.entry_hint, order.sl, order.volume, specs[order.symbol]),
+    0,
+  );
+  const riskCap = (equity * MAX_TOTAL_RISK_PCT) / 100;
 
   let sent = 0;
   let failed = 0;
@@ -522,6 +547,22 @@ export async function dispatchCloudOrders(sdk, account) {
         continue;
       }
 
+      // Risco do conjunto: uma entrada nova só passa se a soma do risco em aberto
+      // continuar dentro do teto. É isto que impede vinte posições a arriscar a conta.
+      const entryRef = Number(order.side === "long" ? price?.ask : price?.bid);
+      const orderRisk = riskAtStop(entryRef, stops.sl, volume, spec);
+      if (riskCap > 0 && totalRisk + orderRisk > riskCap) {
+        await sdk.entities.MtOrder.update(order.id, {
+          status: "cancelled",
+          message: `não enviada: risco em aberto chegaria a ${(((totalRisk + orderRisk) / equity) * 100).toFixed(0)}% (máx. ${MAX_TOTAL_RISK_PCT}%)`.slice(
+            0,
+            160,
+          ),
+        });
+        skipped += 1;
+        continue;
+      }
+
       let result = await sendTrade(region, accountId, tradeFor(stops, volume));
       let accepted = acceptedOf(result);
 
@@ -574,6 +615,7 @@ export async function dispatchCloudOrders(sdk, account) {
           .join(" · "),
       });
       openSymbols.set(brokerSymbol, openOnSymbol + 1);
+      totalRisk += orderRisk;
       sent += 1;
     } catch (error) {
       failed += 1;

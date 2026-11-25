@@ -26,6 +26,10 @@ export const MT_DEFAULT_SETTINGS = {
 // Ordens em aberto permitidas no mesmo par (cada uma de um setup diferente).
 export const MT_MAX_PER_SYMBOL = 3;
 
+// Teto absoluto de perda diária. Mesmo com a conta configurada para mais, o dia para
+// aqui: 50% num dia é a conta toda e não há estratégia que recupere disso.
+export const MT_MAX_DAILY_LOSS_PCT = 5;
+
 export function newBridgeToken() {
   return globalThis.crypto?.randomUUID?.().replace(/-/g, "") ?? `${Date.now()}${Math.random()}`.replace(/\./g, "");
 }
@@ -122,9 +126,9 @@ export async function queueSignalOrder(sdk, signal) {
   }
 
   const startBalance = current.day_start_balance ?? current.balance;
-  const lossLimit = (current.max_daily_loss_pct ?? 3) / 100;
+  const lossLimit = Math.min(Number(current.max_daily_loss_pct ?? 3), MT_MAX_DAILY_LOSS_PCT) / 100;
   if (startBalance && current.equity && current.equity <= startBalance * (1 - lossLimit)) {
-    return { queued: false, reason: "Limite de perda diária atingido" };
+    return { queued: false, reason: `Limite de perda diária atingido (${(lossLimit * 100).toFixed(0)}%)` };
   }
 
   // Convenção única de lado: os padrões usam bull/bear, as entradas usam long/short.
@@ -179,7 +183,9 @@ export async function queueSignalOrder(sdk, signal) {
   }
   // O alvo nunca fica abaixo do R:R mínimo da conta: em vez de a ordem ficar de fora,
   // o alvo é esticado até esse mínimo, mantendo o stop do sinal.
-  const minRr = Number(current.min_rr ?? 1.5) || 1.5;
+  // Piso de 1:1: abaixo disso cada acerto vale menos do que cada falha e a conta perde
+  // mesmo acertando mais de metade das vezes.
+  const minRr = Math.max(Number(current.min_rr ?? 1.5) || 1.5, 1);
   const rr = Math.max(Number(signal.rr ?? 0), minRr);
   const tpByRr = price + (long ? 1 : -1) * riskDistance * rr;
   const givenTp = Number(signal.tp) > 0 ? Number(signal.tp) : null;
