@@ -26,6 +26,11 @@ export const MT_DEFAULT_SETTINGS = {
 // Ordens em aberto permitidas no mesmo par (cada uma de um setup diferente).
 export const MT_MAX_PER_SYMBOL = 3;
 
+// Quando o lote mínimo do broker arrisca mais do que o teto, o stop é afastado até o
+// risco caber (o alvo acompanha). Até este fator; acima disso o instrumento é grande
+// demais para a conta e a ordem fica de fora.
+export const MAX_STOP_WIDEN = 3;
+
 // Teto absoluto de perda diária. Mesmo com a conta configurada para mais, o dia para
 // aqui: 50% num dia é a conta toda e não há estratégia que recupere disso.
 export const MT_MAX_DAILY_LOSS_PCT = 5;
@@ -172,7 +177,9 @@ export async function queueSignalOrder(sdk, signal) {
     const contract = Number(spec.contractSize) || 0;
     const cap = getMarket(signal.symbol)?.market === "indices" ? 4 : 2;
     const minRisk = minLot > 0 && contract > 0 ? ((minLot * riskDistance * contract) / equity) * 100 : 0;
-    if (minRisk > cap) {
+    // O lote mínimo acima do teto já não tira a ordem da fila: no envio o stop é afastado
+    // até o risco caber no teto. Só fica de fora se precisasse de um stop demasiado largo.
+    if (minRisk > cap && minRisk / cap > MAX_STOP_WIDEN) {
       return decline(
         sdk,
         current,

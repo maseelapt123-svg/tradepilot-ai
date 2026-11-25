@@ -16,6 +16,9 @@ const TP1_PART = 0.15;
 const CRYPTO_MAX_GRADES = 2;
 // Várias entradas no mesmo par: cada setup válido pode abrir a sua, até este limite.
 const MAX_PER_PAIR = 3;
+// Entradas novas por ciclo. Com 2% de risco em cada, três já enchem o teto de 6% de
+// risco em aberto: mais do que isto é abrir a conta toda de uma vez.
+const MAX_NEW_PER_CYCLE = 3;
 
 // Nome do setup tal como fica na posição e na ordem do MT5: estratégia e timeframe,
 // para que o mesmo par possa receber o mesmo setup em timeframes diferentes.
@@ -318,7 +321,7 @@ export async function runRobotCycle(sdk, key) {
   // encher as 15 grades com entradas fracas só porque há espaço.
   const shortlist = candidates.slice(
     0,
-    strict.length ? slots * MAX_PER_PAIR : Math.min(slots, 2),
+    Math.min(strict.length ? slots * MAX_PER_PAIR : Math.min(slots, 2), MAX_NEW_PER_CYCLE),
   );
   const chosen = [];
   // Vários setups no mesmo par: o par aceita até MAX_PER_PAIR entradas no mesmo ciclo,

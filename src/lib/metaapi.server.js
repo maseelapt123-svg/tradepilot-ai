@@ -1,5 +1,5 @@
 import { secrets } from "base44:runtime";
-import { MT_MAX_PER_SYMBOL, loadMtAccount, parseSpecs } from "@/lib/mt-bridge.server";
+import { MAX_STOP_WIDEN, MT_MAX_PER_SYMBOL, loadMtAccount, parseSpecs } from "@/lib/mt-bridge.server";
 import { getMarket } from "@/lib/markets";
 
 /**
@@ -372,17 +372,39 @@ function volumeFor(account, order, spec, price, indexLike = false) {
       ? Math.min(Number(account.fixed_lot) || Number(spec?.minVolume) || 0.01, capVolume)
       : (equity * riskPct) / 100 / perLot;
 
-  const { volume } = stepDown(Math.min(wanted, capVolume, Number(account.max_lot) || wanted), spec);
-  if (volume > 0 && volume >= (Number(spec?.minVolume) || volume)) return { volume };
-
-  // Abaixo do mínimo do broker só se o próprio mínimo ainda couber no teto — ou se o
-  // par tem acerto acima de 65%, caso em que o mínimo entra mesmo passando o teto.
   const minLot = Number(spec?.minVolume) || 0;
-  const minRisk = ((minLot * perLot) / equity) * 100;
-  if (minLot > 0 && minRisk <= ceiling) return { volume: Number(minLot.toFixed(2)) };
+  const { volume } = stepDown(Math.min(wanted, capVolume, Number(account.max_lot) || wanted), spec);
+  if (volume > 0 && volume >= minLot) return { volume };
+
+  // O lote calculado ficou abaixo do mínimo do broker. Se o próprio mínimo ainda cabe no
+  // teto, entra o mínimo com o stop original.
+  const room = (equity * ceiling) / 100;
+  if (minLot > 0 && minLot * perLot <= room) return { volume: Number(minLot.toFixed(2)) };
+
+  // Não há lote abaixo do mínimo: aqui o risco passa a ser controlado pelo stop. O stop é
+  // afastado até o lote mínimo caber no teto e o alvo acompanha na mesma proporção, para o
+  // R:R não se perder. Sem isto, um terço das entradas (XAGUSD, XPTUSD, BVSP, CHFJPY)
+  // nunca chegava ao MT5. Um stop mais largo também apanha menos ruído.
+  if (minLot > 0) {
+    const perUnit = perLot / distance;
+    const needed = room / (minLot * perUnit);
+    const factor = needed / distance;
+    if (factor <= MAX_STOP_WIDEN) {
+      const long = order.side === "long";
+      const digits = priceDigits(spec);
+      const ratio = Math.abs(Number(order.tp) - Number(order.sl)) / distance;
+      const target = Math.max(Number.isFinite(ratio) ? ratio : 0, 1.5);
+      return {
+        volume: Number(minLot.toFixed(2)),
+        sl: Number((long ? entry - needed : entry + needed).toFixed(digits)),
+        tp: Number((long ? entry + needed * target : entry - needed * target).toFixed(digits)),
+        widened: Number(factor.toFixed(2)),
+      };
+    }
+  }
 
   return {
-    reason: `lote mínimo do broker (${spec?.minVolume}) arriscaria ${minRisk.toFixed(1)}% (máx. ${ceiling}%)`,
+    reason: `lote mínimo do broker (${minLot}) precisaria de um stop ${((minLot * perLot) / room).toFixed(1)}× mais largo`,
   };
 }
 
@@ -549,6 +571,8 @@ export async function dispatchCloudOrders(sdk, account) {
 
       let sized = sizeFor(stops, price);
       let volume = sized.volume;
+      // O lote mínimo obrigou a afastar o stop: a ordem segue com os níveis ajustados.
+      if (volume && sized.sl) stops = { ...stops, sl: sized.sl, tp: sized.tp, adjusted: true };
       if (!volume) {
         // O lote mínimo acima do teto não é uma falha de envio: a ordem não pode ser
         // executada com o capital da conta e fica registada como ignorada.
@@ -591,11 +615,12 @@ export async function dispatchCloudOrders(sdk, account) {
         const wider = adaptStops(order, spec, fresh, widen);
         const second = wider.reason ? { reason: wider.reason } : sizeFor(wider, fresh);
         if (!second.reason && second.volume) {
-          const retry = await sendTrade(region, accountId, tradeFor(wider, second.volume));
+          const useStops = second.sl ? { ...wider, sl: second.sl, tp: second.tp } : wider;
+          const retry = await sendTrade(region, accountId, tradeFor(useStops, second.volume));
           if (acceptedOf(retry)) {
             result = retry;
             accepted = true;
-            stops = wider;
+            stops = useStops;
             price = fresh;
             sized = second;
             volume = second.volume;

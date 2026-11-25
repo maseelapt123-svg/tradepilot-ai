@@ -11,6 +11,10 @@ const MIN_STOP_PCT = {
   acoes: 0.006,
 };
 
+// Piso de R:R para qualquer entrada. Abaixo disto cada acerto vale menos do que cada
+// falha e a conta perde mesmo acertando mais de metade das vezes.
+const MIN_RR = 1.5;
+
 /**
  * Leitura do plano de setups: cada entrada do plano só olha para os seus pares e
  * para o seu timeframe. As velas de cada (par × timeframe) são carregadas uma vez
@@ -62,6 +66,10 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
       const risk = Math.max(atr * (entry.stopAtr ?? 1), floor);
       if (!(risk > 0)) continue;
 
+      // O alvo é o do setup, mas nunca abaixo do piso: o MT5 passa a usar exatamente o
+      // mesmo alvo, para o que o simulado ganha ser o que a conta real ganha.
+      const target = Math.max(Number(entry.rr ?? 1), MIN_RR);
+
       const labels = patternsAt(data.candles, index)
         // Os padrões usam "bull"/"bear"; a entrada usa "long"/"short".
         .filter((pattern) => pattern.dir === "neutral" || (pattern.dir === "bull" ? "long" : "short") === direction)
@@ -78,8 +86,8 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
         price,
         entry: price,
         stop_loss: direction === "long" ? price - risk : price + risk,
-        take_profit: direction === "long" ? price + risk * (entry.rr ?? 1) : price - risk * (entry.rr ?? 1),
-        rr: entry.rr ?? 1,
+        take_profit: direction === "long" ? price + risk * target : price - risk * target,
+        rr: target,
         strategy: entry.name,
         twelve: Math.min(votes, 12),
         sniper: votes,
