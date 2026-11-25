@@ -262,7 +262,7 @@ export async function runRobotCycle(sdk, key) {
     const strict = signals
       .filter((signal) => signal.twelve >= minC && signal.sniper >= minSniper)
       .filter(aligned)
-      .filter((signal) => !robot.remove_negatives || (signal.rr >= 2 && signal.sniper >= 13));
+      .filter((signal) => !robot.remove_negatives || (signal.rr >= 1.5 && signal.sniper >= 13));
     // Alinhar todas as confirmações no mesmo instante é raro: quando nada chega ao limite
     // o robô segue os melhores sinais disponíveis em vez de ficar parado.
     const fallback = signals.filter(
@@ -302,7 +302,7 @@ export async function runRobotCycle(sdk, key) {
   // Só entram setups que arriscam menos do que podem ganhar: com R:R abaixo de 1 cada
   // acerto vale menos do que cada falha e a conta perde mesmo acertando mais de metade.
   const planEntries = plan
-    .filter((entry) => (entry.rr ?? 2) >= 2)
+    .filter((entry) => (entry.rr ?? 1) >= 1)
     .filter((entry) => !isWeak(`${entry.name} (${entry.tf})`));
 
   // Nenhum setup do plano com histórico positivo: mais vale não entrar do que repetir

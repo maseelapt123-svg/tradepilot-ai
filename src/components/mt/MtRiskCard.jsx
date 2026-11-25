@@ -9,7 +9,7 @@ const FIELDS = [
   { key: "max_daily_loss_pct", label: "Perda diária máx.", suffix: "%", step: "0.5", min: "0.5", max: "50" },
   { key: "daily_target_pct", label: "Objetivo diário (4 a 6, para ao atingir)", suffix: "%", step: "0.5", min: "4", max: "6" },
   { key: "max_spread_points", label: "Spread máximo", suffix: "pontos", step: "1", min: "1", max: "500" },
-  { key: "min_rr", label: "R:R mínimo (1 para 2)", suffix: "×", step: "0.1", min: "2", max: "10" },
+  { key: "min_rr", label: "R:R mínimo", suffix: "×", step: "0.1", min: "0.5", max: "10" },
   { key: "fixed_lot", label: "Lote fixo", suffix: "lots", step: "0.01", min: "0.01", max: "100" },
   { key: "deviation_points", label: "Desvio aceite", suffix: "pontos", step: "1", min: "1", max: "300" },
 ];
@@ -25,7 +25,7 @@ export default function MtRiskCard({ account, onSave, saving }) {
     daily_target_pct: account.daily_target_pct ?? 4,
     max_spread_points: account.max_spread_points ?? 30,
     adjust_for_spread: account.adjust_for_spread !== false,
-    min_rr: account.min_rr ?? 2,
+    min_rr: account.min_rr ?? 1.5,
     deviation_points: account.deviation_points ?? 20,
   });
 

@@ -20,19 +20,11 @@ import { patternsAt } from "@/lib/indicators";
 const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_TRADES = 15;
-// Acerto mínimo para um setup entrar nos robôs: 70% das entradas a fechar em green.
-const MIN_WIN_RATE = 70;
-// Alternativa: um setup que dá lucro muito alto entra mesmo com acerto mais baixo.
-const BIG_PROFIT_PCT = 500;
-// Um setup que entra pela via do lucro alto também tem de acertar pelo menos 60% das
-// entradas: lucro grande com acerto baixo não é consistente.
-const BIG_PROFIT_MIN_WIN_RATE = 60;
-
+// A regra é o lucro e só o lucro: entra nos robôs o setup que ganha dinheiro na amostra
+// e continua a ganhar no último terço dos dados. O acerto e o R:R não são filtros —
+// são apenas o caminho que cada configuração encontrou para chegar ao lucro.
 function meetsRule(stats) {
-  return (
-    stats.winRate >= MIN_WIN_RATE ||
-    (stats.netPct >= BIG_PROFIT_PCT && stats.winRate >= BIG_PROFIT_MIN_WIN_RATE)
-  );
+  return stats.netPct > 0 && stats.expectancy > 0;
 }
 const MIN_PAIR_TRADES = 6;
 // Amostra mínima para se acreditar num padrão ou numa condição de mercado.
@@ -321,9 +313,9 @@ function robustPattern(map, label) {
   return good >= MIN_PATTERN_TFS;
 }
 
-// A regra que aprovou esta configuração: acerto acima de 70% ou lucro acima de 500%.
-function routeTag(stats) {
-  return stats.winRate >= MIN_WIN_RATE ? "acerto" : "lucro";
+// A via de aprovação passou a ser uma só: o lucro.
+function routeTag() {
+  return "lucro";
 }
 
 // Uma das duas vias de um setup, com os seus próprios números e alvos. As duas
@@ -412,10 +404,10 @@ export async function runOptimizer() {
     });
 
     let chosen = null;
-    // As duas vias deste setup, guardadas em separado: a de acerto alto (acima de
-    // 70%) e a de lucro alto (acima de 500%).
-    let highWin = null;
-    let highProfit = null;
+    // As duas melhores configurações deste setup por lucro: a principal e a alternativa.
+    // Quem dá mais dinheiro fica à frente, sem olhar ao acerto nem ao R:R.
+    let best = null;
+    let second = null;
     CONFIGS.forEach((config, configIndex) => {
       const bucket = buckets[configIndex];
       if (!bucket || !bucket.trades) return;
@@ -425,16 +417,11 @@ export async function runOptimizer() {
       const candidate = { config, configIndex, stats, profit, oos, trades: bucket.trades, bucket };
 
       const usable = bucket.trades >= MIN_TRADES && oos.ok;
-      if (usable && stats.winRate >= MIN_WIN_RATE && (!highWin || profit.expectancy > highWin.profit.expectancy)) {
-        highWin = candidate;
-      }
-      if (
-        usable &&
-        stats.netPct >= BIG_PROFIT_PCT &&
-        stats.winRate >= BIG_PROFIT_MIN_WIN_RATE &&
-        (!highProfit || profit.expectancy > highProfit.profit.expectancy)
-      ) {
-        highProfit = candidate;
+      if (usable && (!best || profit.expectancy > best.profit.expectancy)) {
+        second = best;
+        best = candidate;
+      } else if (usable && (!second || profit.expectancy > second.profit.expectancy)) {
+        second = candidate;
       }
 
       if (!chosen) {
@@ -445,9 +432,8 @@ export async function runOptimizer() {
       const candidateValid = bucket.trades >= MIN_TRADES;
       if (candidateValid && !chosenValid) chosen = candidate;
       else if (candidateValid === chosenValid) {
-        // Entre configurações com amostra, ganha a que já cumpre a regra (acerto
-        // acima de 70% ou lucro acima de 500%) e aguenta o último terço dos dados;
-        // só depois a expectância.
+        // Entre configurações com amostra, ganha a que dá lucro e aguenta o último
+        // terço dos dados; só depois a expectância.
         const candidateRule = meetsRule(candidate.stats) && candidate.oos.ok;
         const chosenRule = meetsRule(chosen.stats) && chosen.oos.ok;
         if (candidateRule !== chosenRule) {
@@ -477,8 +463,8 @@ export async function runOptimizer() {
       continue;
     }
 
-    // A outra via: a de acerto alto se a escolhida for a de lucro alto, e vice-versa.
-    const routes = [highWin, highProfit].filter((item) => item && item.configIndex !== chosen.configIndex);
+    // A alternativa: a segunda configuração que mais lucro deu.
+    const routes = [best, second].filter((item) => item && item.configIndex !== chosen.configIndex);
     routes.sort((a, b) => b.profit.expectancy - a.profit.expectancy);
     const alt = routes[0] ? routeOf(routes[0], datasets) : null;
 

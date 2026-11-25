@@ -29,9 +29,9 @@ const CONFIGS = OPTIMIZER.stopAtr.flatMap((stopAtr) => OPTIMIZER.rr.map((rr) => 
 // Quantos setups o robô passa a seguir: várias estratégias, cada uma no seu
 // timeframe, com os pares onde essa combinação deu lucro. As duas vias de cada
 // setup entram como entradas próprias, por isso há mais setups por par.
-const MAX_ENTRIES = 40;
-const MAX_PER_STRATEGY = 6;
-const MAX_PER_TIMEFRAME = 10;
+const MAX_ENTRIES = 90;
+const MAX_PER_STRATEGY = 12;
+const MAX_PER_TIMEFRAME = 20;
 
 // Timeframes com vantagem comprovada: nos 88 mil sinais medidos, o filtro de
 // confirmações rende +0,10R em 30m, +0,18R em 1h e +0,27R em 4h, mas fica negativo
@@ -93,7 +93,7 @@ export function buildSetupPlan(results = []) {
   const fits = (item) => (perStrategy.get(item.n) ?? 0) < MAX_PER_STRATEGY && !taken.has(slotKey(item));
 
   // Por timeframe, os candidatos de melhor resultado primeiro: aprovados pela regra
-  // (acerto acima de 70% ou lucro acima de 500%) e depois os de maior expectância.
+  // (os que dão lucro) e depois os de maior expectância.
   const byTimeframe = new Map();
   candidates.forEach((item) => {
     const list = byTimeframe.get(item.tf) ?? [];
