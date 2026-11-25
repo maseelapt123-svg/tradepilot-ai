@@ -42,9 +42,13 @@ export const Route = createFileRoute("/api/sim-bench")({
 
         const universeKeys = onlyUniverses ? onlyUniverses.split(",") : Object.keys(UNIVERSES);
         const tfsetKeys = onlyTfsets ? onlyTfsets.split(",") : Object.keys(TF_SETS);
+        // Vários conjuntos de timeframes numa só chamada: separados por ";" (c0, c1, …).
         const customTimeframes = url.searchParams.get("timeframes");
         if (customTimeframes) {
-          TF_SETS.custom = customTimeframes.split(",").filter((tf) => LIVE_TIMEFRAMES.includes(tf));
+          customTimeframes.split(";").forEach((set, index) => {
+            const tfs = set.split(",").filter((tf) => LIVE_TIMEFRAMES.includes(tf));
+            if (tfs.length) TF_SETS[`c${index}`] = tfs;
+          });
         }
 
         const rows = [];
