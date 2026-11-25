@@ -186,26 +186,10 @@ export async function queueSignalOrder(sdk, signal) {
     return decline(sdk, current, signal, `${signal.symbol} não existe neste broker`);
   }
 
-  // Lote mínimo do broker: quando já arrisca mais do que o teto da conta, a ordem
-  // nunca chegaria a ser executada — fica de fora da fila em vez de falhar no envio.
-  const spec = parseSpecs(current.symbol_specs_json)[signal.symbol];
-  const equity = Number(current.equity ?? current.balance) || 0;
-  if (spec && equity > 0 && riskDistance > 0) {
-    const minLot = Number(spec.minVolume) || 0;
-    const contract = Number(spec.contractSize) || 0;
-    const cap = getMarket(signal.symbol)?.market === "indices" ? 4 : 2;
-    const minRisk = minLot > 0 && contract > 0 ? ((minLot * riskDistance * contract) / equity) * 100 : 0;
-    // O lote mínimo acima do teto já não tira a ordem da fila: no envio o stop é afastado
-    // até o risco caber no teto. Só fica de fora se precisasse de um stop demasiado largo.
-    if (minRisk > cap && minRisk / cap > MAX_STOP_WIDEN) {
-      return decline(
-        sdk,
-        current,
-        signal,
-        `${signal.symbol}: lote mínimo arriscaria ${minRisk.toFixed(1)}% (máx. ${cap}%)`,
-      );
-    }
-  }
+  // O lote mínimo já não é estimado aqui com o contrato em cache: essa conta dava
+  // valores absurdos (JP225 a 133 000%) porque o contrato guardado não é o do broker.
+  // Quem decide é o envio, com o tick value real do símbolo, e afasta o stop até o
+  // risco caber no teto. Só aí a ordem é recusada, com o motivo verdadeiro.
   // O alvo nunca fica abaixo do R:R mínimo da conta: em vez de a ordem ficar de fora,
   // o alvo é esticado até esse mínimo, mantendo o stop do sinal. O piso por mercado vem
   // da medição em 88 mil sinais reais: 2R no forex e nos índices, 3R nos metais e na

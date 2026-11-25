@@ -408,15 +408,6 @@ function volumeFor(account, order, spec, price, indexLike = false) {
   };
 }
 
-/** Risco até ao stop, em moeda da conta, de uma posição já aberta. */
-function riskAtStop(entry, stop, volume, spec) {
-  const distance = Math.abs(Number(entry) - Number(stop));
-  const contract = Number(spec?.contractSize) || 0;
-  const size = Number(volume) || 0;
-  if (!(distance > 0) || !(size > 0) || !(contract > 0)) return 0;
-  return distance * size * contract;
-}
-
 /** Envia para a nuvem as ordens em fila que os robôs criaram. */
 export async function dispatchCloudOrders(sdk, account) {
   if (!account || account.connection !== "metaapi" || !account.metaapi_account_id) return { sent: 0, failed: 0 };
@@ -464,16 +455,18 @@ export async function dispatchCloudOrders(sdk, account) {
   const specs = parseSpecs(account.symbol_specs_json);
   let cacheDirty = false;
 
-  // Risco já em aberto: o que cada ordem enviada arrisca até ao seu stop.
+  // Risco já em aberto: cada ordem preencheu com a percentagem que o robô pediu.
+  // A estimativa pelo contrato em cache dava valores falsos (JP225 a 133 000%) e
+  // travava entradas que cabiam no teto, por isso conta-se o risco pedido.
   const filled = await sdk.entities.MtOrder.filter({
     status: "filled",
     created_by_id: account.created_by_id,
   });
-  let totalRisk = filled.reduce(
-    (sum, order) =>
-      sum + riskAtStop(order.filled_price ?? order.entry_hint, order.sl, order.volume, specs[order.symbol]),
-    0,
-  );
+  const riskOf = (order) => {
+    const pct = Number(order.risk_percent);
+    return pct > 0 ? (equity * Math.min(pct, MAX_RISK_PCT)) / 100 : 0;
+  };
+  let totalRisk = filled.reduce((sum, order) => sum + riskOf(order), 0);
   const riskCap = (equity * MAX_TOTAL_RISK_PCT) / 100;
 
   let sent = 0;
@@ -588,8 +581,7 @@ export async function dispatchCloudOrders(sdk, account) {
 
       // Risco do conjunto: uma entrada nova só passa se a soma do risco em aberto
       // continuar dentro do teto. É isto que impede vinte posições a arriscar a conta.
-      const entryRef = Number(order.side === "long" ? price?.ask : price?.bid);
-      const orderRisk = riskAtStop(entryRef, stops.sl, volume, spec);
+      const orderRisk = riskOf({ risk_percent: Number(account.risk_per_trade ?? 1) });
       if (riskCap > 0 && totalRisk + orderRisk > riskCap) {
         await sdk.entities.MtOrder.update(order.id, {
           status: "cancelled",
