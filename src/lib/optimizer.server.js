@@ -20,13 +20,13 @@ import { patternsAt } from "@/lib/indicators";
 const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_TRADES = 15;
-// Acerto mínimo para um setup entrar nos robôs.
-const MIN_WIN_RATE = 60;
+// Acerto mínimo para um setup entrar nos robôs: 70% das entradas a fechar em green.
+const MIN_WIN_RATE = 70;
 // Alternativa: um setup que dá lucro muito alto entra mesmo com acerto mais baixo.
 const BIG_PROFIT_PCT = 500;
-// Um setup que entra pela via do lucro alto também tem de acertar pelo menos metade
-// das entradas: lucro grande com acerto baixo não é consistente.
-const BIG_PROFIT_MIN_WIN_RATE = 50;
+// Um setup que entra pela via do lucro alto também tem de acertar pelo menos 60% das
+// entradas: lucro grande com acerto baixo não é consistente.
+const BIG_PROFIT_MIN_WIN_RATE = 60;
 
 function meetsRule(stats) {
   return (
@@ -321,7 +321,7 @@ function robustPattern(map, label) {
   return good >= MIN_PATTERN_TFS;
 }
 
-// A regra que aprovou esta configuração: acerto acima de 60% ou lucro acima de 500%.
+// A regra que aprovou esta configuração: acerto acima de 70% ou lucro acima de 500%.
 function routeTag(stats) {
   return stats.winRate >= MIN_WIN_RATE ? "acerto" : "lucro";
 }
@@ -413,7 +413,7 @@ export async function runOptimizer() {
 
     let chosen = null;
     // As duas vias deste setup, guardadas em separado: a de acerto alto (acima de
-    // 60%) e a de lucro alto (acima de 500%).
+    // 70%) e a de lucro alto (acima de 500%).
     let highWin = null;
     let highProfit = null;
     CONFIGS.forEach((config, configIndex) => {
@@ -446,7 +446,7 @@ export async function runOptimizer() {
       if (candidateValid && !chosenValid) chosen = candidate;
       else if (candidateValid === chosenValid) {
         // Entre configurações com amostra, ganha a que já cumpre a regra (acerto
-        // acima de 60% ou lucro acima de 500%) e aguenta o último terço dos dados;
+        // acima de 70% ou lucro acima de 500%) e aguenta o último terço dos dados;
         // só depois a expectância.
         const candidateRule = meetsRule(candidate.stats) && candidate.oos.ok;
         const chosenRule = meetsRule(chosen.stats) && chosen.oos.ok;

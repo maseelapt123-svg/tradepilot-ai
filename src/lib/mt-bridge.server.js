@@ -18,7 +18,7 @@ export const MT_DEFAULT_SETTINGS = {
   max_daily_loss_pct: 3,
   max_spread_points: 30,
   adjust_for_spread: true,
-  min_rr: 1.5,
+  min_rr: 2,
   deviation_points: 20,
   magic: 730045,
 };
@@ -31,9 +31,10 @@ export const MT_MAX_PER_SYMBOL = 3;
 // demais para a conta e a ordem fica de fora.
 export const MAX_STOP_WIDEN = 3;
 
-// Piso de R:R por mercado. Abaixo de 2R cada acerto vale quase o mesmo que cada falha,
-// e é por isso que a conta perdia mesmo acertando metade das vezes.
-export const RR_FLOOR = { forex: 2, indices: 2, metais: 3, cripto: 3, acoes: 2 };
+// Piso de R:R: 1 para 2 em todos os mercados. Abaixo de 2R cada acerto vale quase o
+// mesmo que cada falha, e é por isso que a conta perdia mesmo acertando metade das
+// vezes. Um piso único, igual em tudo, mantém a regra simples de explicar e de aplicar.
+export const RR_FLOOR = { forex: 2, indices: 2, metais: 2, cripto: 2, acoes: 2 };
 
 // Teto absoluto de perda diária. Mesmo com a conta configurada para mais, o dia para
 // aqui: 50% num dia é a conta toda e não há estratégia que recupere disso.
@@ -225,7 +226,7 @@ export async function queueSignalOrder(sdk, signal) {
   // da medição em 88 mil sinais reais: 2R no forex e nos índices, 3R nos metais e na
   // cripto, onde os movimentos continuam depois do primeiro alvo.
   const market = getMarket(signal.symbol)?.market;
-  const minRr = Math.max(Number(current.min_rr ?? 1.5) || 1.5, RR_FLOOR[market] ?? 2);
+  const minRr = Math.max(Number(current.min_rr ?? 2) || 2, RR_FLOOR[market] ?? 2);
   // O alvo é o do sinal, desde que cumpra o R:R mínimo da conta. Esticar o alvo até ao
   // R:R do setup (alguns são 6) punha-o tão longe que quase nunca era atingido: a ordem
   // morria sempre no stop. Era por isso que quase nunca havia um green.

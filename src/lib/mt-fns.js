@@ -26,7 +26,7 @@ const Settings = z.object({
   daily_target_pct: z.number().min(4).max(6).optional(),
   max_spread_points: z.number().min(1).max(500).optional(),
   adjust_for_spread: z.boolean().optional(),
-  min_rr: z.number().min(0.5).max(10).optional(),
+  min_rr: z.number().min(2).max(10).optional(),
   deviation_points: z.number().min(1).max(300).optional(),
 });
 

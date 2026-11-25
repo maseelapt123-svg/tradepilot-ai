@@ -16,9 +16,9 @@ export const MIN_STOP_PCT = {
 // e 0,34R. Abaixo de 2R cada acerto vale quase o mesmo que cada falha.
 const MIN_RR = {
   forex: 2,
-  metais: 3,
+  metais: 2,
   indices: 2,
-  cripto: 3,
+  cripto: 2,
   acoes: 2,
 };
 
