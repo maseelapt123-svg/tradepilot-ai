@@ -48,7 +48,7 @@ const PLAN_TIMEFRAMES = new Set(["30m", "1h", "2h", "4h", "6h", "1d", "1w"]);
 export function buildSetupPlan(results = []) {
   const candidates = [];
   for (const row of results) {
-    for (const route of [row, row.alt]) {
+    for (const route of [row]) {
       if (!route || !(route.targets?.length > 0)) continue;
       const config = CONFIGS[route.configIndex];
       if (!config) continue;
