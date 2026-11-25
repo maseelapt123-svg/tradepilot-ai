@@ -411,9 +411,20 @@ export async function dispatchCloudOrders(sdk, account) {
     created_by_id: account.created_by_id,
   });
   const now = Date.now();
-  const queue = pending
-    .filter((order) => !order.expires_at || new Date(order.expires_at).getTime() > now)
-    .slice(0, MAX_ORDERS_PER_RUN);
+  const isExpired = (order) => order.expires_at && new Date(order.expires_at).getTime() <= now;
+  // Uma ordem pendente que expirou sem ser enviada continuava «na fila» para sempre e
+  // ocupava lugar nos limites do par e da conta: novos sinais no mesmo par ficavam de fora.
+  const expired = pending.filter(isExpired);
+  if (expired.length) {
+    await Promise.all(
+      expired.map((order) =>
+        sdk.entities.MtOrder
+          .update(order.id, { status: "expired", message: "expirou antes do envio" })
+          .catch(() => null),
+      ),
+    );
+  }
+  const queue = pending.filter((order) => !isExpired(order)).slice(0, MAX_ORDERS_PER_RUN);
 
   // Acerto por par: os pares acima de 65% podem entrar com o lote mínimo.
   const trusted = await trustedSymbols(sdk, account.created_by_id).catch(() => new Map());

@@ -330,7 +330,7 @@ export async function runRobotCycle(sdk, key) {
   let bridged = 0;
   let bridgeSkipped = 0;
   let trustedOpened = 0;
-  let bridgeNote = null;
+  const skipReasons = new Map();
   for (const signal of chosen) {
     const strong = trusted.has(signal.symbol);
     // Entrada a mercado: os níveis do sinal são deslocados para a cotação atual, para que
@@ -381,10 +381,11 @@ export async function runRobotCycle(sdk, key) {
       if (bridge.queued) bridged += 1;
       else {
         bridgeSkipped += 1;
-        if (!bridgeNote) bridgeNote = bridge.reason;
+        const reason = bridge.reason ?? "sem motivo indicado";
+        skipReasons.set(reason, (skipReasons.get(reason) ?? 0) + 1);
       }
     } catch {
-      bridgeNote = "Ponte MetaTrader sem resposta";
+      skipReasons.set("Ponte MetaTrader sem resposta", 1);
     }
   }
 
@@ -401,10 +402,18 @@ export async function runRobotCycle(sdk, key) {
             : `Nenhum dos ${planEntries.length} setups deu sinal em ${scanned.length} pares.${closedNote}`
           : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
   const cryptoNote = cryptoSkipped && created.length ? ` ${cryptoSkipped} sinal(is) de cripto ficaram fora do limite.` : "";
+  // Motivos agregados: os dois mais frequentes, com contagem quando se repetem.
+  const bridgeNote = skipReasons.size
+    ? [...skipReasons.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 2)
+        .map(([reason, count]) => (count > 1 ? `${reason} (${count})` : reason))
+        .join("; ")
+    : null;
   const bridgeMessage = bridged
     ? ` ${bridged} na fila do MT5.${bridgeSkipped ? ` ${bridgeSkipped} de fora (${bridgeNote}).` : ""}`
     : bridgeNote
-      ? ` MT5: ${bridgeSkipped} ordem(ns) de fora — ${bridgeNote}.`
+      ? ` MT5: ${bridgeSkipped} de fora — ${bridgeNote}.`
       : "";
 
   return finish({

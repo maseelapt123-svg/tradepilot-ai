@@ -66,6 +66,44 @@ function stopFor(side, price) {
 }
 
 /**
+ * Registo de uma entrada que o robô abriu e que não foi para a fila do MT5.
+ * Sem isto a entrada desaparecia sem deixar rasto: ficava no simulado e o utilizador
+ * não sabia porquê. Fica como «cancelada», com o motivo, e pode ser reenviada à mão.
+ */
+async function decline(sdk, account, signal, reason) {
+  const side = signal.side === "long" || signal.side === "bull" ? "long" : "short";
+  const strategy = signal.strategy ?? "Manual";
+
+  // O mesmo bloqueio repete-se a cada ciclo: não vale a pena encher a lista com cópias.
+  const recent = await sdk.entities.MtOrder
+    .filter({ symbol: signal.symbol, status: { $in: ["cancelled", "rejected"] } }, { sort: "-created_date", limit: 6 })
+    .then((page) => (Array.isArray(page) ? page : page.items ?? []))
+    .catch(() => []);
+  const message = `não enviada: ${reason}`.slice(0, 160);
+  if (recent.some((order) => order.message === message && (order.strategy ?? "Manual") === strategy)) {
+    return { queued: false, reason };
+  }
+
+  const price = Number(signal.price);
+  await sdk.entities.MtOrder
+    .create({
+      symbol: signal.symbol,
+      side,
+      status: "cancelled",
+      mode: account?.mode ?? "demo",
+      robot: signal.robot ?? "manual",
+      strategy,
+      entry_hint: price > 0 ? Number(price.toFixed(6)) : null,
+      rr: Number(signal.rr) > 0 ? Number(Number(signal.rr).toFixed(2)) : null,
+      attempts: 0,
+      message,
+    })
+    .catch(() => null);
+
+  return { queued: false, reason };
+}
+
+/**
  * Cria a ordem na fila do MT5 para um sinal aceite pelo robô.
  * Devolve {queued, reason, order} — nunca atira por falhas de ponte.
  */
@@ -101,17 +139,17 @@ export async function queueSignalOrder(sdk, signal) {
   // não se acumulem no mesmo par.
   const sameSymbol = active.filter((order) => order.symbol === signal.symbol);
   if (sameSymbol.length >= MT_MAX_PER_SYMBOL) {
-    return { queued: false, reason: `${signal.symbol} já tem ${sameSymbol.length} ordens no MT5` };
+    return decline(sdk, current, signal, `${signal.symbol} já tem ${sameSymbol.length} ordens no MT5`);
   }
   if (
     sameSymbol.some(
       (order) => order.side === side && (order.strategy ?? "") === (signal.strategy ?? "Manual"),
     )
   ) {
-    return { queued: false, reason: `Já existe ${signal.symbol} · ${signal.strategy ?? "Manual"} no MT5` };
+    return decline(sdk, current, signal, `já existe ${signal.symbol} · ${signal.strategy ?? "Manual"} no MT5`);
   }
   const price = Number(signal.price);
-  if (!(price > 0)) return { queued: false, reason: "Sem cotação para o par" };
+  if (!(price > 0)) return decline(sdk, current, signal, "sem cotação para o par");
 
   const long = side === "long";
   const sl = Number(signal.sl) > 0 ? Number(signal.sl) : stopFor(side, price);
@@ -119,7 +157,7 @@ export async function queueSignalOrder(sdk, signal) {
 
   // Pares que o broker já recusou por não existirem: não voltam a entrar na fila.
   if ((current.unavailable_symbols ?? []).includes(signal.symbol)) {
-    return { queued: false, reason: `${signal.symbol} não existe no broker` };
+    return decline(sdk, current, signal, `${signal.symbol} não existe neste broker`);
   }
 
   // Lote mínimo do broker: quando já arrisca mais do que o teto da conta, a ordem
@@ -134,10 +172,12 @@ export async function queueSignalOrder(sdk, signal) {
     if (minRisk > cap) {
       const trusted = await trustedSymbols(sdk, current.created_by_id).catch(() => new Map());
       if (!trusted.has(signal.symbol)) {
-        return {
-          queued: false,
-          reason: `${signal.symbol}: lote mínimo arriscaria ${minRisk.toFixed(1)}% (máx. ${cap}%)`,
-        };
+        return decline(
+          sdk,
+          current,
+          signal,
+          `${signal.symbol}: lote mínimo arriscaria ${minRisk.toFixed(1)}% (máx. ${cap}%)`,
+        );
       }
     }
   }
