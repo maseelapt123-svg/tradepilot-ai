@@ -1,6 +1,6 @@
 import { MARKETS } from "@/lib/markets";
 import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
-import { dailyStopReached, loadMtAccount, queueSignalOrder } from "@/lib/mt-bridge.server";
+import { MT_MAX_DAILY_LOSS_PCT, dailyStopReached, loadMtAccount, queueSignalOrder } from "@/lib/mt-bridge.server";
 import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.server";
 import { scanPlan } from "@/lib/plan-scan.server";
 import { decodePlan } from "@/lib/setup-plan";
@@ -132,7 +132,10 @@ export async function runRobotCycle(sdk, key) {
     return finish({
       opened: 0,
       evaluated: 0,
-      message: `Travão diário: a conta está ${lost}% abaixo do início do dia (máximo 5%). Nada entra até à meia-noite.${closedNote}`,
+      message: `Travão diário: a conta está ${lost}% abaixo do início do dia (máximo ${Math.min(
+        Number(account.max_daily_loss_pct ?? MT_MAX_DAILY_LOSS_PCT),
+        MT_MAX_DAILY_LOSS_PCT,
+      )}%). Nada entra até à meia-noite.${closedNote}`,
     });
   }
 

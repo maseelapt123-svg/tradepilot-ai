@@ -37,7 +37,7 @@ export const RR_FLOOR = { forex: 2, indices: 2, metais: 3, cripto: 3, acoes: 2 }
 
 // Teto absoluto de perda diária. Mesmo com a conta configurada para mais, o dia para
 // aqui: 50% num dia é a conta toda e não há estratégia que recupere disso.
-export const MT_MAX_DAILY_LOSS_PCT = 5;
+export const MT_MAX_DAILY_LOSS_PCT = 10;
 
 export function newBridgeToken() {
   return globalThis.crypto?.randomUUID?.().replace(/-/g, "") ?? `${Date.now()}${Math.random()}`.replace(/\./g, "");
