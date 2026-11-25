@@ -37,11 +37,12 @@ const MAX_ENTRIES = 90;
 const MAX_PER_STRATEGY = 12;
 const MAX_PER_TIMEFRAME = 20;
 
-// Timeframes com vantagem comprovada: nos 88 mil sinais medidos, o filtro de
-// confirmações rende +0,10R em 30m, +0,18R em 1h e +0,27R em 4h, mas fica negativo
-// em 5m e 15m. Os timeframes rápidos ficam fora do plano: eram eles que enchiam a
-// conta de entradas de 1 minuto com alvo a 0,75R.
-const PLAN_TIMEFRAMES = new Set(["30m", "1h", "2h", "4h", "6h", "1d", "1w"]);
+// Timeframes com vantagem comprovada na simulação completa (62 setups, todos os
+// pares, 4 formas de gestão de saída): 1h e 4h juntos rendem +20,4% por mês com
+// 21,5% de drawdown, contra +11,7% só em 1h e +10,8% só em 4h. Já 30m perde
+// -20,6% e 2h perde -10,7% por si sós, e misturados com 1h e 4h arrastam o
+// resultado para negativo: ficam de fora do plano.
+const PLAN_TIMEFRAMES = new Set(["1h", "4h"]);
 
 /**
  * Plano de setups: parte das duas vias de cada setup (a de acerto alto e a de lucro
