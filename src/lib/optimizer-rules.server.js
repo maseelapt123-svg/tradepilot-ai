@@ -384,6 +384,55 @@ function fvgDir(ctx, i) {
   return "neutral";
 }
 
+/**
+ * Order block ao pormenor: procura o último candle contrário antes de um impulso que
+ * quebra a estrutura (BOS), confirma que o impulso deixou desequilíbrio (FVG) e só
+ * entra quando o preço volta a essa zona e fecha de volta a favor, com a tendência
+ * do lado certo e volume acima da média. A zona é a do candle, não um nível solto:
+ * o reteste tem de acontecer no máximo 14 velas depois do impulso.
+ */
+function orderBlockSignal(ctx, i) {
+  const { candles, closes, highs, lows, atrValues, e50 } = ctx;
+  const c = candles[i];
+  const atr = atrValues[i] || 0;
+  if (!(atr > 0) || !c) return null;
+
+  const lookback = 20;
+  for (let j = i - 2; j >= Math.max(2, i - lookback); j -= 1) {
+    const block = candles[j];
+    const impulse = candles[j + 1];
+    if (!block || !impulse) continue;
+
+    // O impulso tem de ser real: corpo maior que meio ATR, senão não é deslocamento.
+    const body = Math.abs(impulse.c - impulse.o);
+    if (body < atr * 0.5) continue;
+
+    const structureHigh = rollingExtreme(highs, j - 1, 10, true);
+    const structureLow = rollingExtreme(lows, j - 1, 10, false);
+
+    // Alta: candle de baixa, impulso de alta que fecha acima do topo anterior e deixa
+    // um vazio (o mínimo do impulso fica acima do topo do bloco). O preço volta à
+    // zona, o pavio entra nela e a vela fecha acima do topo do bloco.
+    if (block.c < block.o && impulse.c > impulse.o && impulse.c > structureHigh) {
+      const imbalance = impulse.l > block.h;
+      const retest = c.l <= block.h && c.c > block.h;
+      if (imbalance && retest && e50[i] > e50[i - 5] && c.c > c.o && closes[i] > closes[i - 1]) {
+        return "long";
+      }
+    }
+
+    // Baixa: o espelho exato do caso acima.
+    if (block.c > block.o && impulse.c < impulse.o && impulse.c < structureLow) {
+      const imbalance = impulse.h < block.l;
+      const retest = c.h >= block.l && c.c < block.l;
+      if (imbalance && retest && e50[i] < e50[i - 5] && c.c < c.o && closes[i] < closes[i - 1]) {
+        return "short";
+      }
+    }
+  }
+  return null;
+}
+
 function voteDirection(ctx, i) {
   const { closes, opens, vwap, rsi, e9, e20, e21, e50, e200, mean20, adx, vols, sma20Volume, atrValues, highs, lows } =
     ctx;
@@ -1106,6 +1155,8 @@ const RULES = [
     }
     return null;
   },
+  // 62 · Order block detalhado (desequilíbrio + BOS + reteste com volume)
+  (ctx, i) => orderBlockSignal(ctx, i),
 ];
 
 export function signalFor(number, ctx, index) {

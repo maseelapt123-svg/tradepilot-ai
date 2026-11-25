@@ -3,6 +3,7 @@ import { OPTIMIZER, STRATEGIES } from "@/lib/strategies";
 import { loadCandles } from "@/lib/market-data.server";
 import { buildContext, signalFor } from "@/lib/optimizer-rules.server";
 import { patternsAt } from "@/lib/indicators";
+import { HOT_WEEKLY_PCT } from "@/lib/optimizer-shared";
 
 /**
  * Otimizador: testa todas as estratégias do catálogo em cada par e timeframe, com
@@ -338,7 +339,12 @@ export async function runOptimizer() {
     try {
       const { candles, live } = await loadCandles(asset, timeframe);
       if (!candles || candles.length < 80) return null;
-      return { asset, timeframe, candles, live, ctx: buildContext(candles) };
+      // Só mercado real: uma série simulada gerava setups que nunca existiram.
+      if (!live) return null;
+      // Tempo que a série cobre, para o lucro poder ser lido por semana.
+      const span = candles[candles.length - 1].t - candles[0].t;
+      const weeks = span > 0 ? span / (7 * 24 * 60 * 60 * 1000) : 0;
+      return { asset, timeframe, candles, live, weeks, ctx: buildContext(candles) };
     } catch {
       return null;
     }
@@ -347,6 +353,21 @@ export async function runOptimizer() {
   const loadMs = Date.now() - started;
   // Onde começa o último terço de cada série (a parte que valida, não escolhe).
   const splits = datasets.map((dataset) => Math.floor(dataset.candles.length * OOS_FROM));
+
+  // Lucro por par: cada (par × timeframe) das setups aprovadas entra com o seu
+  // resultado, convertido em percentagem por semana pelo tempo que a série cobre.
+  const perPair = new Map();
+  const considerPair = (symbol, row, dataset) => {
+    if (!symbol || !dataset || !row) return;
+    if (row.trades < MIN_PAIR_TRADES || row.netR <= 0) return;
+    if (!(dataset.weeks > 0)) return;
+    const netPct = row.netR * RISK_PCT;
+    const weeklyPct = netPct / dataset.weeks;
+    const current = perPair.get(symbol);
+    if (!current || weeklyPct > current.weeklyPct) {
+      perPair.set(symbol, { symbol, netPct, weeklyPct, trades: row.trades });
+    }
+  };
 
   const patternStats = new Map();
   const patternTfs = new Map();
@@ -461,6 +482,16 @@ export async function runOptimizer() {
     const positiveSymbols = [...chosen.bucket.bySymbol.values()].filter(
       (row) => row.trades >= MIN_PAIR_TRADES && row.netR > 0,
     ).length;
+    const approved =
+      chosen.trades >= MIN_TRADES &&
+      oos.ok &&
+      positiveSymbols >= 3 &&
+      meetsRule(chosen.stats) &&
+      chosen.stats.netPct > 0;
+    // Só as setups que vão para os robôs contam para o lucro por par.
+    if (approved) {
+      chosen.bucket.rows.forEach((row, index) => considerPair(datasets[index]?.asset.symbol, row, datasets[index]));
+    }
     results.push({
       n: strategy.n,
       name: strategy.name,
@@ -472,12 +503,7 @@ export async function runOptimizer() {
       targets,
       target_count: targets.length,
       oos,
-      approved:
-        chosen.trades >= MIN_TRADES &&
-        oos.ok &&
-        positiveSymbols >= 3 &&
-        meetsRule(chosen.stats) &&
-        chosen.stats.netPct > 0,
+      approved,
       route: routeTag(),
     });
   }
@@ -505,6 +531,18 @@ export async function runOptimizer() {
 
   const approvedList = ranked.filter((item) => item.approved);
   const top = approvedList[0] ?? ranked[0];
+  // Pares com mais lucro por semana: o primeiro é o par que rende mais, e os que
+  // chegam aos 20% por semana passam a entrar nos robôs.
+  const pairsByProfit = [...perPair.values()]
+    .sort((a, b) => b.weeklyPct - a.weeklyPct)
+    .slice(0, 12)
+    .map((item) => ({
+      symbol: item.symbol,
+      netPct: Number(item.netPct.toFixed(1)),
+      weeklyPct: Number(item.weeklyPct.toFixed(1)),
+      trades: item.trades,
+    }));
+  const hotPairs = pairsByProfit.filter((item) => item.weeklyPct >= HOT_WEEKLY_PCT);
   combos.sort((a, b) => b.netPct - a.netPct);
   const topCombos = combos.slice(0, 12);
   const liveShare = datasets.length
@@ -526,6 +564,8 @@ export async function runOptimizer() {
         }
       : null,
     liveShare,
+    pairs_by_profit: pairsByProfit,
+    hot_pairs: hotPairs,
     datasets: datasets.length,
     symbols: [...new Set(datasets.map((dataset) => dataset.asset.symbol))],
     timeframes: TIMEFRAMES,

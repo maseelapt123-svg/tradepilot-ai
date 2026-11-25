@@ -230,12 +230,20 @@ export const STRATEGIES = [
     "Rompimento do extremo do impulso com o alvo da extensão 1,618 ainda por atingir — continuação da tendência.",
     "fibo",
   ),
+  S(
+    62,
+    "Order Block Detalhado",
+    "Último candle contrário antes de um impulso que quebra a estrutura e deixa desequilíbrio (FVG). Entra no reteste da zona, com fecho de volta a favor e a tendência do lado certo.",
+    "smc",
+  ),
 ];
 
 export const STRATEGY_COUNT = STRATEGIES.length;
 
 export const OPTIMIZER = {
-  timeframes: ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
+  // Só os timeframes em que os robôs podem operar: abaixo de 15 minutos o spread come
+  // a entrada e acima de 4 horas a amostra real é curta demais para decidir nada.
+  timeframes: ["15m", "30m", "1h", "2h", "4h"],
   stopAtr: [0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5],
   rr: [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6],
   filters: [

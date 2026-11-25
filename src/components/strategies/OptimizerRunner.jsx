@@ -5,6 +5,7 @@ import { Bot, Loader2, Sparkles, Trophy } from "lucide-react";
 import OptimizerResultRow from "@/components/strategies/OptimizerResultRow";
 import OptimizerInsights from "@/components/strategies/OptimizerInsights";
 import ProfitLeaders from "@/components/strategies/ProfitLeaders";
+import PairProfitCard from "@/components/strategies/PairProfitCard";
 import { applyBestSetupFn, optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
 import { MARKETS } from "@/lib/markets";
 import { OPTIMIZER, STRATEGY_COUNT } from "@/lib/strategies";
@@ -33,7 +34,7 @@ export default function OptimizerRunner() {
           data.timeframes.length
         } timeframe(s) (${data.timeframes.map((tf) => tf.toUpperCase()).join(" ")}) · ${data.pairs} pares${
           data.patterns ? ` · ${data.patterns} padrões a favor` : ""
-        }${data.avoided ? `, ${data.avoided} de fora` : ""}`,
+        }${data.avoided ? `, ${data.avoided} de fora` : ""}${data.hot ? ` · ${data.hot} pares a 20%+/semana` : ""}`,
       );
     },
     onError: () => toast.error("Corre o otimizador antes de aplicar aos robôs."),
@@ -100,6 +101,8 @@ export default function OptimizerRunner() {
               </div>
             </div>
           ) : null}
+
+          <PairProfitCard pairs={run.pairs_by_profit ?? []} />
 
           <button
             type="button"

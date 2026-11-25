@@ -29,7 +29,7 @@ function decodeBits(text) {
 
 export function encodeResults(
   results,
-  { symbols, timeframes, combos, combosTotal, patterns, weakPatterns, reasons },
+  { symbols, timeframes, combos, combosTotal, patterns, weakPatterns, reasons, pairsByProfit },
 ) {
   const symbolIndex = new Map(symbols.map((symbol, index) => [symbol, index]));
   const timeframeIndex = new Map(timeframes.map((timeframe, index) => [timeframe, index]));
@@ -77,6 +77,8 @@ export function encodeResults(
     pat: patterns ?? [],
     weak: weakPatterns ?? [],
     why: reasons ?? [],
+    // Lucro por par, em percentagem por semana: [par, %/semana, % na amostra, trades].
+    pp: (pairsByProfit ?? []).map((item) => [item.symbol, item.weeklyPct, item.netPct, item.trades]),
   });
 }
 
@@ -130,5 +132,11 @@ export function decodeResults(raw) {
     patterns: parsed.pat ?? [],
     weakPatterns: parsed.weak ?? [],
     reasons: parsed.why ?? [],
+    pairs_by_profit: (parsed.pp ?? []).map(([symbol, weeklyPct, netPct, trades]) => ({
+      symbol,
+      weeklyPct,
+      netPct,
+      trades,
+    })),
   };
 }

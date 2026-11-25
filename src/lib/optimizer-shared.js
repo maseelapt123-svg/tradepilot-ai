@@ -2,6 +2,9 @@ import { OPTIMIZER } from "@/lib/strategies";
 import { encodePlan } from "@/lib/setup-plan";
 import { encodeResults } from "@/lib/optimizer-format";
 
+/** Um par só entra à força nos robôs quando rende pelo menos isto por semana. */
+export const HOT_WEEKLY_PCT = 20;
+
 /** Guarda uma corrida do otimizador no formato compacto. */
 export function persistOptimizerRun(sdk, run) {
   return sdk.entities.OptimizerRun.create({
@@ -20,6 +23,7 @@ export function persistOptimizerRun(sdk, run) {
       patterns: run.patterns,
       weakPatterns: run.weakPatterns,
       reasons: run.reasons,
+      pairsByProfit: run.pairs_by_profit,
     }),
   });
 }
@@ -138,7 +142,12 @@ export function buildSetupPatch(results = [], run = {}) {
   const best = withTargets.find((row) => row.approved) ?? withTargets[0] ?? results[0];
   if (!best || !plan.length) return null;
 
-  const pairs = [...new Set(plan.flatMap((entry) => entry.pairs))];
+  // Pares que rendem 20% ou mais por semana entram nos robôs mesmo quando nenhum
+  // setup do plano os apanhou: são os que o histórico mostra a pagar o risco.
+  const hotPairs = (run.pairs_by_profit ?? [])
+    .filter((item) => item.weeklyPct >= HOT_WEEKLY_PCT)
+    .map((item) => item.symbol);
+  const pairs = [...new Set([...plan.flatMap((entry) => entry.pairs), ...hotPairs])];
   const timeframes = [...new Set(plan.map((entry) => entry.tf))];
 
   // Padrões de vela: só os que mostram vantagem clara por trade ficam preferidos,
@@ -175,6 +184,7 @@ export function buildSetupPatch(results = [], run = {}) {
     strategies: new Set(plan.map((entry) => entry.n)).size,
     timeframes,
     pairs: pairs.length,
+    hot: hotPairs.length,
     patterns: prefer.length,
     avoided: avoid.length,
   };
