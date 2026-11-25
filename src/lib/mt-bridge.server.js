@@ -5,7 +5,6 @@
  */
 
 import { getMarket } from "@/lib/markets";
-import { trustedSymbols } from "@/lib/trusted-pairs";
 
 export const MT_DEFAULT_SETTINGS = {
   enabled: false,
@@ -170,15 +169,12 @@ export async function queueSignalOrder(sdk, signal) {
     const cap = getMarket(signal.symbol)?.market === "indices" ? 4 : 2;
     const minRisk = minLot > 0 && contract > 0 ? ((minLot * riskDistance * contract) / equity) * 100 : 0;
     if (minRisk > cap) {
-      const trusted = await trustedSymbols(sdk, current.created_by_id).catch(() => new Map());
-      if (!trusted.has(signal.symbol)) {
-        return decline(
-          sdk,
-          current,
-          signal,
-          `${signal.symbol}: lote mínimo arriscaria ${minRisk.toFixed(1)}% (máx. ${cap}%)`,
-        );
-      }
+      return decline(
+        sdk,
+        current,
+        signal,
+        `${signal.symbol}: lote mínimo arriscaria ${minRisk.toFixed(1)}% (máx. ${cap}%)`,
+      );
     }
   }
   // O alvo nunca fica abaixo do R:R mínimo da conta: em vez de a ordem ficar de fora,

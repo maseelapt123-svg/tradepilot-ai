@@ -1,7 +1,6 @@
 import { secrets } from "base44:runtime";
 import { MT_MAX_PER_SYMBOL, loadMtAccount, parseSpecs } from "@/lib/mt-bridge.server";
 import { getMarket } from "@/lib/markets";
-import { trustedSymbols } from "@/lib/trusted-pairs";
 
 /**
  * Ponte MetaTrader através da MetaAPI (metaapi.cloud).
@@ -338,10 +337,9 @@ export function adaptStops(order, spec, price, widen = 1) {
  * O teto de 2% é absoluto: se o mínimo do broker já arrisca mais do que isso a ordem
  * é recusada. Nos índices o mínimo do broker é aceite até 4% (JPN225ft, FRA40), porque
  * abaixo disso o lote mínimo não existe e o robô nunca entrava no índice.
- * Num par com acerto acima de 65% o mínimo entra mesmo acima do teto.
  * Devolve { volume } ou { reason }.
  */
-function volumeFor(account, order, spec, price, indexLike = false, minOverCap = false) {
+function volumeFor(account, order, spec, price, indexLike = false) {
   const equity = Number(account.equity ?? account.balance) || 0;
   const entry = Number(order.side === "long" ? price?.ask : price?.bid);
   const distance = Math.abs(entry - Number(order.sl));
@@ -378,7 +376,6 @@ function volumeFor(account, order, spec, price, indexLike = false, minOverCap = 
   const minLot = Number(spec?.minVolume) || 0;
   const minRisk = ((minLot * perLot) / equity) * 100;
   if (minLot > 0 && minRisk <= ceiling) return { volume: Number(minLot.toFixed(2)) };
-  if (minLot > 0 && minOverCap) return { volume: Number(minLot.toFixed(2)), minOverCap: true };
 
   return {
     reason: `lote mínimo do broker (${spec?.minVolume}) arriscaria ${minRisk.toFixed(1)}% (máx. ${ceiling}%)`,
@@ -425,9 +422,6 @@ export async function dispatchCloudOrders(sdk, account) {
     );
   }
   const queue = pending.filter((order) => !isExpired(order)).slice(0, MAX_ORDERS_PER_RUN);
-
-  // Acerto por par: os pares acima de 65% podem entrar com o lote mínimo.
-  const trusted = await trustedSymbols(sdk, account.created_by_id).catch(() => new Map());
 
   // O que já se sabe do broker fica guardado na conta: símbolos que não existem e o
   // lote mínimo de cada um. É com isto que a fila evita ordens que nunca passariam.
@@ -485,17 +479,9 @@ export async function dispatchCloudOrders(sdk, account) {
       }
 
       const indexLike = getMarket(order.symbol)?.market === "indices";
-      const winRate = trusted.get(order.symbol) ?? null;
       // O lote sai do stop já adaptado, senão o risco real ficava diferente do calculado.
       const sizeFor = (adapted, reference) =>
-        volumeFor(
-          { ...account, equity },
-          { ...order, sl: adapted.sl },
-          spec,
-          reference,
-          indexLike,
-          Boolean(winRate),
-        );
+        volumeFor({ ...account, equity }, { ...order, sl: adapted.sl }, spec, reference, indexLike);
       const tradeFor = (adapted, volume) => {
         const trade = {
           actionType: order.side === "long" ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL",
@@ -583,7 +569,6 @@ export async function dispatchCloudOrders(sdk, account) {
         message: [
           brokerSymbol === order.symbol ? "executada na nuvem" : `executada na nuvem como ${brokerSymbol}`,
           stops.adjusted ? "stops ajustados ao broker" : "",
-          sized.minOverCap ? `lote mínimo acima de 2% (acerto ${winRate}%)` : "",
         ]
           .filter(Boolean)
           .join(" · "),
