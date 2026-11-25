@@ -299,10 +299,11 @@ export async function runRobotCycle(sdk, key) {
   let strict;
   let candidates;
 
-  // Só entram setups que arriscam menos do que podem ganhar: com R:R abaixo de 1 cada
-  // acerto vale menos do que cada falha e a conta perde mesmo acertando mais de metade.
+  // O plano já foi escolhido pelo lucro, por isso entra todo: o R:R de cada entrada é
+  // o que o histórico mostrou pagar, mesmo quando é abaixo de 1 num setup de acerto
+  // alto (order block, por exemplo).
   const planEntries = plan
-    .filter((entry) => (entry.rr ?? 1) >= 1)
+    .filter((entry) => (entry.rr ?? 1) > 0)
     .filter((entry) => !isWeak(`${entry.name} (${entry.tf})`));
 
   // Nenhum setup do plano com histórico positivo: mais vale não entrar do que repetir

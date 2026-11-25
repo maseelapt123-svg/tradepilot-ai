@@ -220,6 +220,36 @@ function profitableTargets(bucket, datasets) {
   return found.map((item) => item.key);
 }
 
+// Setups raros, como o order block detalhado, dão poucas entradas por par: exigir a
+// amostra mínima em cada série deixava-os sempre de fora, mesmo quando são dos que mais
+// rendem. Quando o setup é lucrativo no conjunto mas nenhuma série chega à amostra
+// mínima, conta-se por par (somando os timeframes) e o par entra no timeframe onde
+// ganhou mais.
+const MIN_THIN_TRADES = 2;
+const MAX_THIN_TARGETS = 8;
+
+function thinTargets(bucket, datasets) {
+  const bySymbol = new Map();
+  bucket.rows.forEach((row, index) => {
+    const dataset = datasets[index];
+    if (!dataset) return;
+    const symbol = dataset.asset.symbol;
+    const current = bySymbol.get(symbol) ?? { symbol, trades: 0, netR: 0, tf: null, bestNetR: -Infinity };
+    current.trades += row.trades;
+    current.netR += row.netR;
+    if (row.netR > current.bestNetR) {
+      current.bestNetR = row.netR;
+      current.tf = dataset.timeframe;
+    }
+    bySymbol.set(symbol, current);
+  });
+  return [...bySymbol.values()]
+    .filter((item) => item.trades >= MIN_THIN_TRADES && item.netR > 0 && item.tf)
+    .sort((a, b) => b.netR - a.netR)
+    .slice(0, MAX_THIN_TARGETS)
+    .map((item) => `${item.symbol}|${item.tf}`);
+}
+
 // Condições de mercado na entrada que costumam explicar uma perda: entrar contra
 // a tendência, comprar em extremo de RSI, com volatilidade a contrair, sem volume,
 // longe da VWAP, contra o momentum, com stop demasiado apertado ou na sessão morta.
@@ -459,7 +489,7 @@ export async function runOptimizer() {
     });
     signalsByDataset.length = 0;
 
-    const targets = profitableTargets(chosen.bucket, datasets);
+    let targets = profitableTargets(chosen.bucket, datasets);
     chosen.bucket.rows.forEach((row, index) => {
       const dataset = datasets[index];
       if (!dataset || row.trades < MIN_PAIR_TRADES) return;
@@ -479,9 +509,15 @@ export async function runOptimizer() {
     const oos = oosStats(chosen.bucket);
     // O setup tem de ganhar em pelo menos três pares: um resultado bom num par só
     // não chega para os robôs andarem com ele.
-    const positiveSymbols = [...chosen.bucket.bySymbol.values()].filter(
+    let positiveSymbols = [...chosen.bucket.bySymbol.values()].filter(
       (row) => row.trades >= MIN_PAIR_TRADES && row.netR > 0,
     ).length;
+    // Sem nenhuma série com amostra suficiente, os pares onde o setup ganhou entram
+    // com a amostra que têm, e os três pares passam a ser contados sobre eles.
+    if (!targets.length) {
+      targets = thinTargets(chosen.bucket, datasets);
+      positiveSymbols = new Set(targets.map((key) => key.split("|")[0])).size;
+    }
     const approved =
       chosen.trades >= MIN_TRADES &&
       oos.ok &&
