@@ -33,6 +33,12 @@ const MAX_ENTRIES = 90;
 const MAX_PER_STRATEGY = 12;
 const MAX_PER_TIMEFRAME = 20;
 
+// Timeframes com vantagem comprovada: nos 88 mil sinais medidos, o filtro de
+// confirmações rende +0,10R em 30m, +0,18R em 1h e +0,27R em 4h, mas fica negativo
+// em 5m e 15m. Os timeframes rápidos ficam fora do plano: eram eles que enchiam a
+// conta de entradas de 1 minuto com alvo a 0,75R.
+const PLAN_TIMEFRAMES = new Set(["30m", "1h", "2h", "4h", "6h", "1d", "1w"]);
+
 /**
  * Plano de setups: parte das duas vias de cada setup (a de acerto alto e a de lucro
  * alto) e divide os alvos por timeframe — cada (estratégia × timeframe × configuração)
@@ -55,6 +61,7 @@ export function buildSetupPlan(results = []) {
         byTimeframe.set(tf, list);
       });
       byTimeframe.forEach((pairs, tf) => {
+        if (!PLAN_TIMEFRAMES.has(tf)) return;
         candidates.push({
           n: route.n,
           name: route.name ?? row.name,

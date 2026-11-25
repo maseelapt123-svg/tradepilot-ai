@@ -1,6 +1,6 @@
 import { MARKETS } from "@/lib/markets";
 import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
-import { queueSignalOrder } from "@/lib/mt-bridge.server";
+import { dailyStopReached, loadMtAccount, queueSignalOrder } from "@/lib/mt-bridge.server";
 import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.server";
 import { scanPlan } from "@/lib/plan-scan.server";
 import { decodePlan } from "@/lib/setup-plan";
@@ -120,6 +120,21 @@ export async function runRobotCycle(sdk, key) {
   if (closedNow) notes.push(`Fechou ${closedNow} posição(ões) no stop/alvo.`);
   if (tp1Now) notes.push(`TP1 em ${tp1Now} posição(ões).`);
   const closedNote = notes.length ? ` ${notes.join(" ")}` : "";
+
+  // O travão diário é da conta toda: quando o MT5 já não aceita entradas hoje, o
+  // simulado também não abre. Sem isto o simulado enchia-se de posições que a conta
+  // real nunca teve e os números deixavam de corresponder ao que se passa no MT5.
+  const account = await loadMtAccount(sdk).catch(() => null);
+  if (dailyStopReached(account)) {
+    const lost = account.day_start_balance
+      ? Math.abs(((account.equity - account.day_start_balance) / account.day_start_balance) * 100).toFixed(1)
+      : "5,0";
+    return finish({
+      opened: 0,
+      evaluated: 0,
+      message: `Travão diário: a conta está ${lost}% abaixo do início do dia (máximo 5%). Nada entra até à meia-noite.${closedNote}`,
+    });
+  }
 
   const openOfRobot = view.open.filter((p) => p.robot === robot.key && !closedIds.has(p.id)).length;
   const slots = robot.max_positions > 0 ? Math.max(robot.max_positions - openOfRobot, 0) : 8;

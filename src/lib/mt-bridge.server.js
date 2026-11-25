@@ -31,6 +31,10 @@ export const MT_MAX_PER_SYMBOL = 3;
 // demais para a conta e a ordem fica de fora.
 export const MAX_STOP_WIDEN = 3;
 
+// Piso de R:R por mercado. Abaixo de 2R cada acerto vale quase o mesmo que cada falha,
+// e é por isso que a conta perdia mesmo acertando metade das vezes.
+export const RR_FLOOR = { forex: 2, indices: 2, metais: 3, cripto: 3, acoes: 2 };
+
 // Teto absoluto de perda diária. Mesmo com a conta configurada para mais, o dia para
 // aqui: 50% num dia é a conta toda e não há estratégia que recupere disso.
 export const MT_MAX_DAILY_LOSS_PCT = 5;
@@ -45,6 +49,20 @@ export function mtDayKey() {
 
 export function mtOpenStatuses() {
   return ["pending", "sent", "filled"];
+}
+
+/**
+ * O dia já bateu no travão de perda? O ciclo usa isto para não abrir no simulado
+ * entradas que o MT5 vai recusar: assim o simulado e a conta real contam o mesmo.
+ */
+export function dailyStopReached(account) {
+  if (!account || !account.enabled || !account.auto_send) return false;
+  if (account.day_key !== mtDayKey()) return false;
+  const start = Number(account.day_start_balance ?? account.balance);
+  const equity = Number(account.equity);
+  if (!(start > 0) || !(equity > 0)) return false;
+  const limit = Math.min(Number(account.max_daily_loss_pct ?? 3), MT_MAX_DAILY_LOSS_PCT) / 100;
+  return equity <= start * (1 - limit);
 }
 
 /** Especificações do broker já vistas, por símbolo do sinal (lote mínimo e contrato). */
@@ -189,10 +207,11 @@ export async function queueSignalOrder(sdk, signal) {
     }
   }
   // O alvo nunca fica abaixo do R:R mínimo da conta: em vez de a ordem ficar de fora,
-  // o alvo é esticado até esse mínimo, mantendo o stop do sinal.
-  // Piso de 1:1: abaixo disso cada acerto vale menos do que cada falha e a conta perde
-  // mesmo acertando mais de metade das vezes.
-  const minRr = Math.max(Number(current.min_rr ?? 1.5) || 1.5, 1);
+  // o alvo é esticado até esse mínimo, mantendo o stop do sinal. O piso por mercado vem
+  // da medição em 88 mil sinais reais: 2R no forex e nos índices, 3R nos metais e na
+  // cripto, onde os movimentos continuam depois do primeiro alvo.
+  const market = getMarket(signal.symbol)?.market;
+  const minRr = Math.max(Number(current.min_rr ?? 1.5) || 1.5, RR_FLOOR[market] ?? 2);
   // O alvo é o do sinal, desde que cumpra o R:R mínimo da conta. Esticar o alvo até ao
   // R:R do setup (alguns são 6) punha-o tão longe que quase nunca era atingido: a ordem
   // morria sempre no stop. Era por isso que quase nunca havia um green.
