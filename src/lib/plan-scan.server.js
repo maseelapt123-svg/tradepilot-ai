@@ -2,6 +2,15 @@ import { loadCandles, mapLimit } from "@/lib/market-data.server";
 import { buildContext, confluenceFor, signalFor } from "@/lib/optimizer-rules.server";
 import { patternsAt } from "@/lib/indicators";
 
+// Stop mínimo por mercado, em percentagem do preço.
+const MIN_STOP_PCT = {
+  forex: 0.0012,
+  metais: 0.0025,
+  indices: 0.0015,
+  cripto: 0.004,
+  acoes: 0.006,
+};
+
 /**
  * Leitura do plano de setups: cada entrada do plano só olha para os seus pares e
  * para o seu timeframe. As velas de cada (par × timeframe) são carregadas uma vez
@@ -45,8 +54,12 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
       if (!direction) continue;
 
       const price = data.candles[index].c;
+      const asset = bySymbol.get(symbol);
       const atr = data.ctx.atrValues[index] || price * 0.005;
-      const risk = atr * (entry.stopAtr ?? 1);
+      // Stop mínimo por mercado: nos timeframes de 1 e 3 minutos o ATR dá stops de um
+      // pip, que o spread e o ruído fecham antes de o alvo ter qualquer hipótese.
+      const floor = price * (MIN_STOP_PCT[asset.market] ?? 0.0015);
+      const risk = Math.max(atr * (entry.stopAtr ?? 1), floor);
       if (!(risk > 0)) continue;
 
       const labels = patternsAt(data.candles, index)
@@ -57,7 +70,6 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
 
       const { bull, bear } = confluenceFor(data.ctx, index);
       const votes = direction === "long" ? bull : bear;
-      const asset = bySymbol.get(symbol);
       const candidate = {
         symbol,
         name: asset.name,

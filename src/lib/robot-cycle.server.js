@@ -242,16 +242,26 @@ export async function runRobotCycle(sdk, key) {
   let strict;
   let candidates;
 
-  if (plan.length) {
+  // Só entram setups que arriscam menos do que podem ganhar: com R:R abaixo de 1 cada
+  // acerto vale menos do que cada falha e a conta perde mesmo acertando mais de metade.
+  const planEntries = plan.filter((entry) => (entry.rr ?? 1) >= 1);
+
+  if (planEntries.length) {
     // Cada entrada do plano só olha para os seus pares e para o seu timeframe.
     const tradableSymbols = new Set(tradable.map((asset) => asset.symbol));
-    const entries = plan.map((entry) => ({
+    const entries = planEntries.map((entry) => ({
       ...entry,
       pairs: (entry.pairs ?? []).filter((symbol) => tradableSymbols.has(symbol)),
     }));
     scored = (await scanPlan(entries, tradable, { avoidPatterns })).filter(alignedWithQuote);
-    strict = scored;
-    candidates = free(scored);
+    // As confirmações mínimas do robô também contam aqui: sem este filtro o plano abria
+    // entradas com qualquer sinal de uma só estratégia, mesmo sem força no mercado.
+    const strong = scored.filter((signal) => signal.twelve >= minC && signal.sniper >= minSniper);
+    const relaxed = scored.filter(
+      (signal) => signal.twelve >= Math.max(minC - 2, 6) && signal.sniper >= Math.max(minSniper - 2, 8),
+    );
+    strict = strong;
+    candidates = free(strong.length ? strong : relaxed);
   } else {
     scored = collect(await scan(tradable));
     let tier = pick(scored);
@@ -274,7 +284,11 @@ export async function runRobotCycle(sdk, key) {
   }
 
   // Os melhores candidatos que ficaram perto do limite, para se perceber o ciclo vazio.
-  const nearMisses = scored.slice(0, 2).map((signal) => `${signal.symbol} ${signal.twelve}/12 · ${signal.sniper}/20`);
+  // Os sinais com mais confirmações, para se ver quanto faltou para entrar.
+  const nearMisses = [...scored]
+    .sort((a, b) => b.sniper - a.sniper)
+    .slice(0, 2)
+    .map((signal) => `${signal.symbol} ${signal.twelve}/12 · ${signal.sniper}/20`);
   const near = nearMisses.length ? `melhor: ${nearMisses.join(", ")}` : "nenhum par com direção definida";
 
   // O limite de cripto conta o portfólio inteiro (os dois robôs partilham o capital),
@@ -381,8 +395,10 @@ export async function runRobotCycle(sdk, key) {
         }.${closedNote}${trustedOpened ? ` ${trustedOpened} em par(es) acima de 65% de acerto.` : ""}`
       : candidates.length && cryptoSkipped
         ? `Cripto no limite de ${CRYPTO_MAX_GRADES} grades — nenhuma entrada nova.${closedNote}`
-        : plan.length
-          ? `Nenhum dos ${plan.length} setups deu sinal em ${scanned.length} pares.${closedNote}`
+        : planEntries.length
+          ? scored.length
+            ? `Sem entrada nova — melhor sinal: ${nearMisses[0]}.${closedNote}`
+            : `Nenhum dos ${planEntries.length} setups deu sinal em ${scanned.length} pares.${closedNote}`
           : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
   const cryptoNote = cryptoSkipped && created.length ? ` ${cryptoSkipped} sinal(is) de cripto ficaram fora do limite.` : "";
   const bridgeMessage = bridged
