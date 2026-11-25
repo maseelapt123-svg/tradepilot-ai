@@ -15,7 +15,7 @@ import SimTradesList from "@/components/simulator/SimTradesList";
 import { runSimulationFn } from "@/lib/sim-fns";
 import { applyBestSetupFn, getLastOptimizerRunFn, optimizeAllSetupsFn } from "@/lib/server-fns";
 import { STRATEGY_COUNT } from "@/lib/strategies";
-import { TIMEFRAMES } from "@/lib/timeframes";
+import { LIVE_TIMEFRAMES } from "@/lib/timeframes";
 
 export const Route = createFileRoute("/_authed/simulador")({
   head: () => ({ meta: [{ title: "Simulador · Meridian" }] }),
@@ -26,7 +26,7 @@ function SimulatorScreen() {
   const [form, setForm] = useState({
     balance: "10000",
     period: "1m",
-    timeframes: [...TIMEFRAMES],
+    timeframes: [...LIVE_TIMEFRAMES],
     mode: "optimized",
     removeNegatives: true,
     spread: true,

@@ -1,9 +1,11 @@
 import { MARKETS } from "@/lib/markets";
 import { STRATEGIES } from "@/lib/strategies";
 import { loadCandles, mapLimit } from "@/lib/market-data.server";
-import { buildContext, signalFor } from "@/lib/optimizer-rules.server";
+import { buildContext, confluenceFor, signalFor } from "@/lib/optimizer-rules.server";
 import { SIM_PERIODS } from "@/lib/sim-periods";
-import { TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
+import { LIVE_TIMEFRAMES, TF_SHORT } from "@/lib/timeframes";
+import { RR_FLOOR } from "@/lib/mt-bridge.server";
+import { MIN_STOP_PCT } from "@/lib/plan-scan.server";
 
 /**
  * Simulador multi-setup e multi-timeframe: corre as 50 setups do catálogo (cada
@@ -16,6 +18,13 @@ const WARMUP = 30;
 const RISK_PCT = 1;
 const SPREAD_ATR = 0.08;
 const MAX_OPEN = 30;
+// Regras da conta real, aplicadas aqui para o simulado não prometer o que o MT5 recusa:
+// risco somado das posições abertas, travão de perda diária, grades de cripto e o
+// mínimo de confirmações que o robô exige antes de entrar.
+const MAX_RISK_PCT = 6;
+const MAX_DAILY_LOSS_PCT = 10;
+const MAX_CRYPTO_GRADES = 2;
+const MIN_VOTES = 10;
 const MIN_BARS = 24;
 const MAX_BARS = 260;
 const MAX_CURVE_POINTS = 90;
@@ -174,6 +183,7 @@ function exitFor(candles, i, last, long, entry, risk, target, hold, manage) {
 
 function collectTrades(dataset, setup, options, out) {
   const { candles, ctx, start, asset } = dataset;
+  const market = asset.market;
   if (setup.targets && !setup.targets.has(`${asset.symbol}|${options.timeframe}`)) return;
   const last = candles.length - 1;
   let i = start;
@@ -185,17 +195,29 @@ function collectTrades(dataset, setup, options, out) {
       continue;
     }
 
+    // Confirmações do robô: sem votos suficientes a entrada nunca chega ao MT5, por
+    // isso também não conta aqui.
+    const { bull, bear } = confluenceFor(ctx, i);
+    const votes = direction === "long" ? bull : bear;
+    if (votes < MIN_VOTES) {
+      i += 1;
+      continue;
+    }
+
     const entry = candles[i].c;
     const atrRaw = ctx.atrValues[i];
     const atr = Number.isFinite(atrRaw) && atrRaw > 0 ? atrRaw : entry * 0.005;
-    const risk = atr * setup.stopAtr;
+    // Stop mínimo por mercado, igual ao que o bridge aplica antes de enviar a ordem.
+    const risk = Math.max(atr * setup.stopAtr, entry * (MIN_STOP_PCT[market] ?? 0.0015));
     if (!(risk > 0)) {
       i += 1;
       continue;
     }
 
     const long = direction === "long";
-    const target = long ? entry + risk * setup.rr : entry - risk * setup.rr;
+    // Piso de R:R por mercado: o alvo do setup só conta se chegar a este mínimo.
+    const rr = Math.max(setup.rr, RR_FLOOR[market] ?? 2);
+    const target = long ? entry + risk * rr : entry - risk * rr;
     const manage = options.manage ?? NO_MANAGE;
     const chosen = exitFor(candles, i, last, long, entry, risk, target, options.hold, manage);
     const variants = options.variants
@@ -218,6 +240,8 @@ function collectTrades(dataset, setup, options, out) {
       risk,
       atr,
       diff: chosen.diff,
+      market,
+      votes,
       variants,
       setup: setup.n,
       setup_name: setup.name,
@@ -278,6 +302,36 @@ async function timeframeBook({ period, timeframe, setups, aiFilter, mode, signat
   return value;
 }
 
+// Dia de calendário de Lisboa: é assim que a conta real conta a perda do dia.
+function dayOf(at) {
+  return new Date(at).toLocaleDateString("sv-SE", { timeZone: "Europe/Lisbon" });
+}
+
+function resetDay(day, at, balance) {
+  const key = dayOf(at);
+  if (key === day.key) return;
+  day.key = key;
+  day.start = balance;
+  day.stopped = false;
+}
+
+// Regras da conta real: travão diário, teto de risco em aberto, limite de grades de
+// cripto e uma posição por par. Sem isto o simulado abria trinta posições a 1% e
+// deixava o dia correr até ao fim.
+function accountAllows(open, trade, day) {
+  if (day.stopped) return false;
+  if (open.length >= MAX_OPEN) return false;
+  if ((open.length + 1) * RISK_PCT > MAX_RISK_PCT) return false;
+  if (open.some((position) => position.symbol === trade.symbol)) return false;
+  if (
+    trade.market === "cripto" &&
+    open.filter((position) => position.market === "cripto").length >= MAX_CRYPTO_GRADES
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function sampleCurve(curve) {
   if (curve.length <= MAX_CURVE_POINTS) return curve;
   const step = Math.ceil(curve.length / MAX_CURVE_POINTS);
@@ -289,7 +343,9 @@ function sampleCurve(curve) {
 export async function runSimulation(config) {
   const started = Date.now();
   const period = SIM_PERIODS[config.period] ?? SIM_PERIODS["1m"];
-  const timeframes = (config.timeframes?.length ? config.timeframes : TIMEFRAMES).filter((tf) => TF_MS[tf]);
+  const timeframes = (config.timeframes?.length ? config.timeframes : LIVE_TIMEFRAMES).filter((tf) =>
+    LIVE_TIMEFRAMES.includes(tf),
+  );
   const mode = config.mode === "all" ? "all" : "optimized";
   const removeNegatives = !!config.removeNegatives;
   const setups = setupUniverse(mode === "optimized" ? config.optimized : null, {
@@ -333,6 +389,7 @@ export async function runSimulation(config) {
 
     const candidates = [...book.trades].sort((a, b) => a.at - b.at);
     const open = [];
+    const day = { key: null, start: balance, stopped: false };
     const tfStart = balance;
     let tfTrades = 0;
     let tfWins = 0;
@@ -344,8 +401,8 @@ export async function runSimulation(config) {
       for (let k = open.length - 1; k >= 0; k -= 1) {
         if (open[k].exit_at <= trade.at) open.splice(k, 1);
       }
-      if (open.length >= MAX_OPEN) continue;
-      if (open.some((position) => position.symbol === trade.symbol)) continue;
+      resetDay(day, trade.at, balance);
+      if (!accountAllows(open, trade, day)) continue;
 
       const basis = config.compound ? balance : startBalance;
       const units = (basis * RISK_PCT) / 100 / trade.risk;
@@ -353,6 +410,7 @@ export async function runSimulation(config) {
       const pnl = (trade.diff - spreadCost) * units;
 
       balance = Math.max(balance + pnl, 0);
+      if (day.start > 0 && balance <= day.start * (1 - MAX_DAILY_LOSS_PCT / 100)) day.stopped = true;
       if (pnl > 0) {
         wins += 1;
         gain += pnl;
@@ -364,7 +422,7 @@ export async function runSimulation(config) {
       const drawdown = peak > 0 ? ((peak - balance) / peak) * 100 : 0;
       if (drawdown > maxDD) maxDD = drawdown;
 
-      open.push({ symbol: trade.symbol, exit_at: trade.exit_at });
+      open.push({ symbol: trade.symbol, exit_at: trade.exit_at, market: trade.market });
       tfTrades += 1;
       tfPnl += pnl;
 
@@ -469,6 +527,9 @@ export async function runSimulation(config) {
       ai_filter: !!config.aiFilter,
       risk_pct: RISK_PCT,
       max_open: MAX_OPEN,
+      max_risk_pct: MAX_RISK_PCT,
+      max_daily_loss_pct: MAX_DAILY_LOSS_PCT,
+      min_votes: MIN_VOTES,
       manage: manageKey,
     },
   };
@@ -484,6 +545,7 @@ function simulateVariant(trades, variant, config) {
   let loss = 0;
   let count = 0;
   const open = [];
+  const day = { key: null, start: startBalance, stopped: false };
 
   for (const trade of trades) {
     if (balance <= 0) break;
@@ -492,8 +554,8 @@ function simulateVariant(trades, variant, config) {
     for (let k = open.length - 1; k >= 0; k -= 1) {
       if (open[k].exit_at <= trade.at) open.splice(k, 1);
     }
-    if (open.length >= MAX_OPEN) continue;
-    if (open.some((position) => position.symbol === trade.symbol)) continue;
+    resetDay(day, trade.at, balance);
+    if (!accountAllows(open, trade, day)) continue;
 
     const basis = config.compound ? balance : startBalance;
     const units = (basis * RISK_PCT) / 100 / trade.risk;
@@ -501,6 +563,7 @@ function simulateVariant(trades, variant, config) {
     const pnl = (exit.diff - spreadCost) * units;
 
     balance = Math.max(balance + pnl, 0);
+    if (day.start > 0 && balance <= day.start * (1 - MAX_DAILY_LOSS_PCT / 100)) day.stopped = true;
     if (pnl > 0) {
       wins += 1;
       gain += pnl;
@@ -511,7 +574,7 @@ function simulateVariant(trades, variant, config) {
     const drawdown = peak > 0 ? ((peak - balance) / peak) * 100 : 0;
     if (drawdown > maxDD) maxDD = drawdown;
 
-    open.push({ symbol: trade.symbol, exit_at: exit.exit_at });
+    open.push({ symbol: trade.symbol, exit_at: exit.exit_at, market: trade.market });
     count += 1;
   }
 
@@ -530,7 +593,9 @@ function simulateVariant(trades, variant, config) {
 /** Corre a mesma simulação com e sem TP1 e break even e diz qual rende mais. */
 export async function compareManage(config) {
   const started = Date.now();
-  const timeframes = (config.timeframes?.length ? config.timeframes : TIMEFRAMES).filter((tf) => TF_MS[tf]);
+  const timeframes = (config.timeframes?.length ? config.timeframes : LIVE_TIMEFRAMES).filter((tf) =>
+    LIVE_TIMEFRAMES.includes(tf),
+  );
   const mode = config.mode === "all" ? "all" : "optimized";
   const setups = setupUniverse(mode === "optimized" ? config.optimized : null, {
     removeNegatives: !!config.removeNegatives,

@@ -14,6 +14,10 @@ export const HTF_BY_TIMEFRAME = {
 
 export const TIMEFRAMES = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"];
 
+// Timeframes em que os robôs podem operar: abaixo de 30 minutos o spread come a
+// entrada antes de o alvo ter hipótese.
+export const LIVE_TIMEFRAMES = ["30m", "1h", "2h", "4h", "6h", "1d", "1w"];
+
 export const TF_SHORT = {
   "1m": "1M",
   "3m": "3M",

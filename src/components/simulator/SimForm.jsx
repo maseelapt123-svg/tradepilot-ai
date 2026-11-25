@@ -4,7 +4,7 @@ import { Switch } from "@/components/ui/switch";
 import { SIM_MANAGE } from "@/lib/sim-manage";
 import { SIM_PERIODS, SIM_PERIOD_KEYS } from "@/lib/sim-periods";
 import { STRATEGY_COUNT } from "@/lib/strategies";
-import { TF_LONG, TF_SHORT, TIMEFRAMES } from "@/lib/timeframes";
+import { LIVE_TIMEFRAMES, TF_LONG, TF_SHORT } from "@/lib/timeframes";
 
 const QUICK_BALANCES = [1000, 5000, 10000, 50000];
 
@@ -14,7 +14,7 @@ const MODES = [
 ];
 
 export default function SimForm({ form, onChange, onSubmit, pending }) {
-  const allTimeframes = form.timeframes.length === TIMEFRAMES.length;
+  const allTimeframes = form.timeframes.length === LIVE_TIMEFRAMES.length;
 
   const toggleTimeframe = (timeframe) => {
     const active = form.timeframes.includes(timeframe);
@@ -22,7 +22,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
       ? form.timeframes.filter((item) => item !== timeframe)
       : [...form.timeframes, timeframe];
     if (!next.length) return;
-    onChange({ timeframes: TIMEFRAMES.filter((item) => next.includes(item)) });
+    onChange({ timeframes: LIVE_TIMEFRAMES.filter((item) => next.includes(item)) });
   };
 
   return (
@@ -30,7 +30,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
       <h2 className="font-display text-[12.5px] font-medium tracking-tight text-foreground">Configurar simulação</h2>
       <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
         As {STRATEGY_COUNT} setups do catálogo correm em todos os pares, em cada timeframe escolhido, e os trades entram por ordem na
-        mesma banca. Risco de 1% por trade, até 30 posições em simultâneo.
+        mesma banca, com as regras da conta real: 1% por trade, 6% de risco em aberto, travão de 10% por dia e só 30M a 1S.
       </p>
 
       <p className="mt-3 font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Banca inicial</p>
@@ -115,14 +115,14 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
         <p className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Timeframes</p>
         <button
           type="button"
-          onClick={() => onChange({ timeframes: allTimeframes ? ["1h"] : [...TIMEFRAMES] })}
+          onClick={() => onChange({ timeframes: allTimeframes ? ["1h"] : [...LIVE_TIMEFRAMES] })}
           className="font-mono text-[9px] text-primary"
         >
           {allTimeframes ? "só 1H" : "todos"}
         </button>
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {TIMEFRAMES.map((timeframe) => {
+        {LIVE_TIMEFRAMES.map((timeframe) => {
           const active = form.timeframes.includes(timeframe);
           return (
             <button
@@ -142,7 +142,7 @@ export default function SimForm({ form, onChange, onSubmit, pending }) {
         })}
       </div>
       <p className="mt-1.5 font-mono text-[9px] text-muted-foreground">
-        {form.timeframes.length} de {TIMEFRAMES.length} · até 260 velas de {SIM_PERIODS[form.period]?.label ?? "1 mês"}
+        {form.timeframes.length} de {LIVE_TIMEFRAMES.length} · até 260 velas de {SIM_PERIODS[form.period]?.label ?? "1 mês"}
       </p>
 
       <p className="mt-3 font-mono text-[8.5px] uppercase tracking-[0.12em] text-muted-foreground">Gestão de saída</p>

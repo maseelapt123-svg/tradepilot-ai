@@ -3,7 +3,7 @@ import { buildContext, confluenceFor, signalFor } from "@/lib/optimizer-rules.se
 import { patternsAt } from "@/lib/indicators";
 
 // Stop mínimo por mercado, em percentagem do preço.
-const MIN_STOP_PCT = {
+export const MIN_STOP_PCT = {
   forex: 0.0012,
   metais: 0.0025,
   indices: 0.0015,
