@@ -5,6 +5,7 @@ import { ensureRobots, loadPortfolioView, sizeByRisk } from "@/lib/portfolio.ser
 import { scanPlan } from "@/lib/plan-scan.server";
 import { decodePlan } from "@/lib/setup-plan";
 import { trustedFromRows } from "@/lib/trusted-pairs";
+import { weakSetup } from "@/lib/live-edge";
 
 // Gestão de saídas: a 1R fecha 15% da posição (TP1) e o resto continua a correr até ao
 // alvo, sempre com o stop original — o stop nunca passa para a entrada.
@@ -46,6 +47,8 @@ export async function runRobotCycle(sdk, key) {
   const view = await loadPortfolioView(sdk);
   // Pares com acerto acima de 65% no histórico: entram com o risco reforçado.
   const trusted = trustedFromRows(view.closed);
+  // Setups que já perderam dinheiro na conta: ficam de fora, venha o que vier do backtest.
+  const isWeak = weakSetup(view.closed);
 
   // Saídas: stop e alvo de cada posição do robô são vigiados a cada ciclo. Sem isto as
   // entradas antigas nunca fecham, o par fica ocupado e o robô deixa de abrir posições.
@@ -176,6 +179,7 @@ export async function runRobotCycle(sdk, key) {
   const preferPatterns = new Set(robot.prefer_patterns ?? []);
   const avoidPatterns = new Set(robot.avoid_patterns ?? []);
   const labelsOf = (signal) => (signal.patterns ?? []).map((pattern) => pattern.label);
+  const notWeak = (signal) => !isWeak(setupLabel(signal));
   // Acerto: uma entrada contra o viés diário tem muito menos probabilidade de vingar.
   const aligned = (signal) =>
     signal.direction === "long" ? signal.structure?.daily === "up" : signal.structure?.daily === "down";
@@ -244,7 +248,19 @@ export async function runRobotCycle(sdk, key) {
 
   // Só entram setups que arriscam menos do que podem ganhar: com R:R abaixo de 1 cada
   // acerto vale menos do que cada falha e a conta perde mesmo acertando mais de metade.
-  const planEntries = plan.filter((entry) => (entry.rr ?? 1) >= 1);
+  const planEntries = plan
+    .filter((entry) => (entry.rr ?? 1) >= 1)
+    .filter((entry) => !isWeak(`${entry.name} (${entry.tf})`));
+
+  // Nenhum setup do plano com histórico positivo: mais vale não entrar do que repetir
+  // as entradas que estão a dar prejuízo.
+  if (plan.length && !planEntries.length) {
+    return finish({
+      opened: 0,
+      evaluated: 0,
+      message: `Os ${plan.length} setups do plano estão com histórico negativo — o robô não entra até um deles voltar a dar lucro.${closedNote}`,
+    });
+  }
 
   if (planEntries.length) {
     // Cada entrada do plano só olha para os seus pares e para o seu timeframe.
@@ -263,7 +279,7 @@ export async function runRobotCycle(sdk, key) {
     strict = strong;
     candidates = free(strong.length ? strong : relaxed);
   } else {
-    scored = collect(await scan(tradable));
+    scored = collect(await scan(tradable)).filter(notWeak);
     let tier = pick(scored);
     candidates = free(tier.chosen);
 
@@ -272,7 +288,7 @@ export async function runRobotCycle(sdk, key) {
       (asset) => !tradable.some((item) => item.symbol === asset.symbol) && !avoid.has(asset.symbol),
     );
     if (!candidates.length && rest.length) {
-      const extra = collect(await scan(rest));
+      const extra = collect(await scan(rest)).filter(notWeak);
       if (extra.length) {
         scored = [...scored, ...extra].sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
         scanned = [...tradable, ...rest];

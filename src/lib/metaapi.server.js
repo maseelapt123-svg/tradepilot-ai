@@ -503,6 +503,21 @@ export async function dispatchCloudOrders(sdk, account) {
         continue;
       }
 
+      // O sinal tem minutos: se o preço já correu metade do risco a favor, o alvo fica
+      // colado e o stop longe. Entrar aqui é comprar o topo — não se persegue.
+      const hint = Number(order.entry_hint) || 0;
+      const nowPrice = Number(order.side === "long" ? price?.ask : price?.bid);
+      const hintRisk = Math.abs(hint - Number(order.sl));
+      const drift = hint > 0 ? (order.side === "long" ? nowPrice - hint : hint - nowPrice) : 0;
+      if (hintRisk > 0 && drift > hintRisk * 0.5) {
+        await sdk.entities.MtOrder.update(order.id, {
+          status: "cancelled",
+          message: "não enviada: o preço já correu a favor do sinal (entrada atrasada)",
+        });
+        skipped += 1;
+        continue;
+      }
+
       const indexLike = getMarket(order.symbol)?.market === "indices";
       // O lote sai do stop já adaptado, senão o risco real ficava diferente do calculado.
       const sizeFor = (adapted, reference) =>

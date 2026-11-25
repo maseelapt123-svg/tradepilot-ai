@@ -186,11 +186,13 @@ export async function queueSignalOrder(sdk, signal) {
   // Piso de 1:1: abaixo disso cada acerto vale menos do que cada falha e a conta perde
   // mesmo acertando mais de metade das vezes.
   const minRr = Math.max(Number(current.min_rr ?? 1.5) || 1.5, 1);
-  const rr = Math.max(Number(signal.rr ?? 0), minRr);
-  const tpByRr = price + (long ? 1 : -1) * riskDistance * rr;
+  // O alvo é o do sinal, desde que cumpra o R:R mínimo da conta. Esticar o alvo até ao
+  // R:R do setup (alguns são 6) punha-o tão longe que quase nunca era atingido: a ordem
+  // morria sempre no stop. Era por isso que quase nunca havia um green.
+  const floor = price + (long ? 1 : -1) * riskDistance * minRr;
   const givenTp = Number(signal.tp) > 0 ? Number(signal.tp) : null;
-  const tp =
-    givenTp == null ? tpByRr : long ? Math.max(givenTp, tpByRr) : Math.min(givenTp, tpByRr);
+  const tp = givenTp == null ? floor : long ? Math.max(givenTp, floor) : Math.min(givenTp, floor);
+  const rr = riskDistance > 0 ? Math.abs(tp - price) / riskDistance : minRr;
 
   const order = await sdk.entities.MtOrder.create({
     symbol: signal.symbol,
