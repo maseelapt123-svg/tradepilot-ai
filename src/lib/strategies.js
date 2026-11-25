@@ -30,6 +30,12 @@ export const STRATEGY_GROUPS = [
     badge: "text-up border-up/30 bg-up/10",
   },
   {
+    id: "fibo",
+    label: "Fibonacci",
+    icon: "fibo",
+    badge: "text-[hsl(var(--chart-1))] border-[hsl(var(--chart-1)/0.3)] bg-[hsl(var(--chart-1)/0.1)]",
+  },
+  {
     id: "combos",
     label: "Combinadas",
     icon: "combo",
@@ -204,6 +210,25 @@ export const STRATEGIES = [
     "Gap de Abertura",
     "Abertura com gap superior a 0,4 ATR e fecho na direção do gap, fora do range da vela anterior.",
     "breakout",
+  ),
+
+  S(
+    59,
+    "Fibonacci 38–50%",
+    "Impulso definido com a tendência: o preço recua à zona 38,2–50% e fecha de volta para fora dela.",
+    "fibo",
+  ),
+  S(
+    60,
+    "Fibonacci 61,8% (Zona Dourada)",
+    "Recuo profundo à zona 55–68% do impulso, sem quebrar a estrutura, e rejeição a fechar de volta para fora da zona.",
+    "fibo",
+  ),
+  S(
+    61,
+    "Fibonacci Extensão 1,618",
+    "Rompimento do extremo do impulso com o alvo da extensão 1,618 ainda por atingir — continuação da tendência.",
+    "fibo",
   ),
 ];
 

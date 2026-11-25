@@ -1,4 +1,4 @@
-import { Brain, TrendingUp, Rocket, RefreshCw, CandlestickChart, Layers } from "lucide-react";
+import { Brain, TrendingUp, Rocket, RefreshCw, CandlestickChart, Layers, Ruler } from "lucide-react";
 import { countByGroup } from "@/lib/strategies";
 
 const ICONS = {
@@ -7,6 +7,7 @@ const ICONS = {
   breakout: Rocket,
   reversal: RefreshCw,
   candle: CandlestickChart,
+  fibo: Ruler,
   combo: Layers,
 };
 

@@ -426,6 +426,44 @@ function countVotes(votes, max) {
   };
 }
 
+/**
+ * Zona de retração de Fibonacci: mede o impulso dos últimos 20 candles e espera que o
+ * preço recue à zona pedida (38–50% ou 55–68%) e feche de volta para fora dela, a favor
+ * da tendência de fundo. Um recuo que fecha dentro da zona ainda não rejeitou nada.
+ */
+function fiboZone(ctx, i, shallow, deep) {
+  const { candles, closes, highs, lows, e50, e200, atrValues } = ctx;
+  const look = 20;
+  if (i < look + 1) return null;
+  const atr = atrValues[i] || 0;
+  if (!(atr > 0)) return null;
+
+  const c = candles[i];
+  const up = e50[i] > e200[i];
+  const top = Math.max(...highs.slice(i - look, i + 1));
+  const bottom = Math.min(...lows.slice(i - look, i + 1));
+  const span = top - bottom;
+  // O impulso tem de ser maior do que o ruído, senão qualquer vela entrava.
+  if (!(span > atr * 1.5)) return null;
+
+  if (up) {
+    const zoneTop = top - span * shallow;
+    const zoneBottom = top - span * deep;
+    // O pavio entrou na zona, não a furou e a vela fechou de volta acima dela.
+    if (c.l <= zoneTop && c.l >= zoneBottom && c.c > zoneTop && c.c > c.o && closes[i] > closes[i - 1]) {
+      return "long";
+    }
+    return null;
+  }
+
+  const zoneBottom = bottom + span * shallow;
+  const zoneTop = bottom + span * deep;
+  if (c.h >= zoneBottom && c.h <= zoneTop && c.c < zoneBottom && c.c < c.o && closes[i] < closes[i - 1]) {
+    return "short";
+  }
+  return null;
+}
+
 const RULES = [
   // 1 · Smart Money — reteste de order block
   (ctx, i) => {
@@ -1032,6 +1070,40 @@ const RULES = [
     const gap = c.o - prev.c;
     if (gap > atr * 0.4 && c.c > c.o && c.c > prev.h) return "long";
     if (gap < -atr * 0.4 && c.c < c.o && c.c < prev.l) return "short";
+    return null;
+  },
+  // 59 · Fibonacci 38–50%: recuo à primeira zona e rejeição
+  (ctx, i) => fiboZone(ctx, i, 0.382, 0.5),
+  // 60 · Fibonacci 61,8%: recuo profundo à zona dourada
+  (ctx, i) => fiboZone(ctx, i, 0.55, 0.68),
+  // 61 · Fibonacci extensão 1,618: rompimento do impulso com alvo aberto
+  (ctx, i) => {
+    const { candles, closes, highs, lows, e50, e200, atrValues } = ctx;
+    const look = 20;
+    if (i < look + 1) return null;
+    const atr = atrValues[i] || 0;
+    const c = candles[i];
+    const prev = candles[i - 1];
+    if (!(atr > 0)) return null;
+
+    const swingHigh = Math.max(...highs.slice(i - look, i));
+    const swingLow = Math.min(...lows.slice(i - look, i));
+    const span = swingHigh - swingLow;
+    // O impulso tem de ser maior do que o ruído para a extensão valer alguma coisa.
+    if (!(span > atr * 1.5)) return null;
+
+    const up = e50[i] > e200[i];
+    if (up) {
+      const target = swingHigh + span * 0.618;
+      if (c.c > swingHigh && prev.c <= swingHigh && c.c < target && c.c > c.o && closes[i] > closes[i - 1]) {
+        return "long";
+      }
+      return null;
+    }
+    const target = swingLow - span * 0.618;
+    if (c.c < swingLow && prev.c >= swingLow && c.c > target && c.c < c.o && closes[i] < closes[i - 1]) {
+      return "short";
+    }
     return null;
   },
 ];
