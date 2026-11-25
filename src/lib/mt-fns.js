@@ -23,7 +23,7 @@ const Settings = z.object({
   max_lot: z.number().min(0.01).max(100).optional(),
   max_positions: z.number().min(1).max(50).optional(),
   max_daily_loss_pct: z.number().min(0.5).max(50).optional(),
-  daily_target_pct: z.number().min(0.5).max(20).optional(),
+  daily_target_pct: z.number().min(4).max(6).optional(),
   max_spread_points: z.number().min(1).max(500).optional(),
   adjust_for_spread: z.boolean().optional(),
   min_rr: z.number().min(0.5).max(10).optional(),

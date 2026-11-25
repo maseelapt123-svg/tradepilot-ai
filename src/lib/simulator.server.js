@@ -23,9 +23,10 @@ const MAX_OPEN = 30;
 // mínimo de confirmações que o robô exige antes de entrar.
 const MAX_RISK_PCT = 6;
 const MAX_DAILY_LOSS_PCT = 10;
-// Objetivo do dia: cumprido o lucro de 3% sobre o capital de abertura, o dia fecha e
-// não se abrem mais posições — o ganho fica garantido.
-const DAILY_TARGET_PCT = 3;
+// Objetivo do dia: cumprido o lucro de 4% sobre o capital de abertura, o dia fecha e
+// não se abrem mais posições — o ganho fica garantido. É o piso da banda de 4% a 6%
+// que a conta pode configurar.
+const DAILY_TARGET_PCT = 4;
 const MAX_CRYPTO_GRADES = 2;
 const MIN_VOTES = 10;
 const MIN_BARS = 24;

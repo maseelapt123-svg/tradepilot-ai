@@ -3,6 +3,7 @@ import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.serv
 import {
   MT_DAILY_TARGET_PCT,
   MT_MAX_DAILY_LOSS_PCT,
+  MT_MAX_DAILY_TARGET_PCT,
   dailyStopReached,
   dailyTargetReached,
   loadMtAccount,
@@ -148,7 +149,10 @@ export async function runRobotCycle(sdk, key) {
 
   // Objetivo do dia: 3% sobre o capital de abertura. Atingido o objetivo o robô para e
   // o ganho fica fechado — é isto que impede que um dia bom acabe no vermelho.
-  const targetPct = Math.max(Number(account?.daily_target_pct ?? MT_DAILY_TARGET_PCT), 0.5);
+  const targetPct = Math.min(
+    Math.max(Number(account?.daily_target_pct ?? MT_DAILY_TARGET_PCT), MT_DAILY_TARGET_PCT),
+    MT_MAX_DAILY_TARGET_PCT,
+  );
   if (dailyTargetReached(account)) {
     return finish({
       opened: 0,
