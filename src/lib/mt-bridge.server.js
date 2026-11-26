@@ -16,6 +16,7 @@ export const MT_DEFAULT_SETTINGS = {
   max_lot: 1,
   max_positions: 30,
   max_daily_loss_pct: 3,
+  daily_target_pct: 10,
   max_spread_points: 30,
   adjust_for_spread: true,
   min_rr: 1.5,
@@ -40,11 +41,11 @@ export const RR_FLOOR = { forex: 2, indices: 2, metais: 3, cripto: 3, acoes: 2 }
 export const MT_MAX_DAILY_LOSS_PCT = 10;
 
 // Objetivo de lucro do dia, sobre o capital de abertura. Quando é atingido o robô para:
-// um dia que já deu o objetivo não se arrisca outra vez até à meia-noite. A banda é de
-// 4% a 6%: abaixo de 4% o dia não compensa o risco e acima de 6% já se está a abrir a
-// conta toda ao mercado num só dia.
+// um dia que já deu o objetivo não se arrisca outra vez até à meia-noite. O teto era 6%
+// e o robô parava com a conta real ainda abaixo disso, por isso a banda vai até aos 10%:
+// é esse o lucro que a conta tem de fazer antes de o dia fechar.
 export const MT_DAILY_TARGET_PCT = 4;
-export const MT_MAX_DAILY_TARGET_PCT = 6;
+export const MT_MAX_DAILY_TARGET_PCT = 10;
 
 export function newBridgeToken() {
   return globalThis.crypto?.randomUUID?.().replace(/-/g, "") ?? `${Date.now()}${Math.random()}`.replace(/\./g, "");

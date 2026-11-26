@@ -1,5 +1,5 @@
 import { secrets } from "base44:runtime";
-import { MAX_STOP_WIDEN, MT_MAX_PER_SYMBOL, loadMtAccount, parseSpecs } from "@/lib/mt-bridge.server";
+import { MAX_STOP_WIDEN, MT_MAX_PER_SYMBOL, loadMtAccount, mtDayKey, parseSpecs } from "@/lib/mt-bridge.server";
 import { getMarket } from "@/lib/markets";
 
 /**
@@ -700,6 +700,23 @@ export async function syncCloudAccount(sdk, account) {
 
     patch.balance = Number(info?.balance) || 0;
     patch.equity = Number(info?.equity) || 0;
+
+    // O ponto de partida do dia é o capital com que o dia abriu, não o que os trades
+    // fizeram. Um depósito mudava o saldo sem ser ganho: a conta aparecia a «+126%» e o
+    // robô parava com o dia a render 3% no MT5. Quando o saldo salta assim, o ponto de
+    // partida acompanha a diferença e só os trades contam para o objetivo do dia.
+    const prevBalance = Number(account.balance) || 0;
+    const nextBalance = Number(info?.balance) || 0;
+    const prevStart = Number(account.day_start_balance) || 0;
+    if (account.day_key !== mtDayKey()) {
+      patch.day_key = mtDayKey();
+      patch.day_start_balance = nextBalance || null;
+    } else if (prevStart > 0 && prevBalance > 0 && nextBalance > 0) {
+      const delta = nextBalance - prevBalance;
+      if (Math.abs(delta) > prevBalance * 0.15) {
+        patch.day_start_balance = Number((prevStart + delta).toFixed(2));
+      }
+    }
     if (info?.currency) patch.currency = String(info.currency).slice(0, 8);
     if (Number.isFinite(Number(info?.login))) patch.account_login = Number(info.login);
     if (info?.server) patch.broker_server = String(info.server).slice(0, 60);
