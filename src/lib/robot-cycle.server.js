@@ -21,12 +21,16 @@ const TP1_R = 1;
 const TP1_PART = 0.15;
 // Grades de cripto em simultâneo: os pares andam juntos, por isso várias grades no
 // mesmo sentido são uma só aposta e uma subida leva-as todas de uma vez. A cripto é o
-// mercado que paga mais por entrada, por isso tem mais espaço do que os outros.
-const CRYPTO_MAX_GRADES = 4;
+// mercado que paga mais por entrada, por isso tem mais espaço do que os outros — com
+// poucas grades o mercado ficava fechado durante dias por causa de posições antigas.
+const CRYPTO_MAX_GRADES = 8;
 
 // Mercado com amostra suficiente e resultado negativo na conta não recebe entradas
 // novas: estava a gastar as vagas e o risco que fazem falta aos mercados que pagam.
+// Só conta como mercado a perder se perder de forma clara por trade: o forex está
+// praticamente plano (-1,4 por trade) e cortá-lo tirava 51 dos 66 pares ao robô.
 const MARKET_MIN_TRADES = 40;
+const MARKET_MAX_LOSS_PER_TRADE = -2;
 
 function losingMarkets(closed = []) {
   const byMarket = new Map();
@@ -39,7 +43,9 @@ function losingMarkets(closed = []) {
   }
   return new Set(
     [...byMarket.entries()]
-      .filter(([, stats]) => stats.trades >= MARKET_MIN_TRADES && stats.pnl < 0)
+      .filter(
+        ([, stats]) => stats.trades >= MARKET_MIN_TRADES && stats.pnl / stats.trades <= MARKET_MAX_LOSS_PER_TRADE,
+      )
       .map(([market]) => market),
   );
 }

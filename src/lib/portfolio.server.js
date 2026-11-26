@@ -59,9 +59,15 @@ export async function ensureRobots(sdk) {
   return DEFAULT_ROBOTS.map((robot) => existing.get(robot.key));
 }
 
+// Abertas e fechadas em separado: somar só as últimas 300 posições abertas deixava os
+// lucros antigos de fora da conta (o capital e o acerto passavam a reflectir apenas os
+// trades recentes) e fazia a conta parecer a cair quando estava a ganhar.
 export async function listPositions(sdk) {
-  const page = await sdk.entities.Position.list({ sort: "-opened_at", limit: 300 });
-  return page?.items ?? [];
+  const [openPage, closedPage] = await Promise.all([
+    sdk.entities.Position.filter({ status: "open" }, { limit: 500 }),
+    sdk.entities.Position.filter({ status: "closed" }, { sort: "-closed_at", limit: 1000 }),
+  ]);
+  return [...(openPage?.items ?? []), ...(closedPage?.items ?? [])];
 }
 
 // Uma cotação a uma distância impossível da entrada é dado avariado (série simulada ou

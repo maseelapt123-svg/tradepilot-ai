@@ -37,12 +37,10 @@ const MAX_ENTRIES = 90;
 const MAX_PER_STRATEGY = 12;
 const MAX_PER_TIMEFRAME = 20;
 
-// Timeframes com vantagem comprovada na simulação completa (62 setups, todos os
-// pares, 4 formas de gestão de saída): 1h e 4h juntos rendem +20,4% por mês com
-// 21,5% de drawdown, contra +11,7% só em 1h e +10,8% só em 4h. Já 30m perde
-// -20,6% e 2h perde -10,7% por si sós, e misturados com 1h e 4h arrastam o
-// resultado para negativo: ficam de fora do plano.
-const PLAN_TIMEFRAMES = new Set(["1h", "4h"]);
+// O plano usa todos os timeframes que o otimizador aprovou: o dia mais lucrativo da
+// conta (25/11, +8037) veio dos setups de 1m, 3m e 5m, com 476 trades num dia. Cortar
+// os timeframes curtos deixou os robôs com 24 trades e a conta a perder, por isso
+// nenhum timeframe é excluído à partida.
 
 /**
  * Plano de setups: parte das duas vias de cada setup (a de acerto alto e a de lucro
@@ -66,7 +64,6 @@ export function buildSetupPlan(results = []) {
         byTimeframe.set(tf, list);
       });
       byTimeframe.forEach((pairs, tf) => {
-        if (!PLAN_TIMEFRAMES.has(tf)) return;
         candidates.push({
           n: route.n,
           name: route.name ?? row.name,

@@ -241,9 +241,9 @@ export const STRATEGIES = [
 export const STRATEGY_COUNT = STRATEGIES.length;
 
 export const OPTIMIZER = {
-  // Só os timeframes em que os robôs podem operar: abaixo de 15 minutos o spread come
-  // a entrada e acima de 4 horas a amostra real é curta demais para decidir nada.
-  timeframes: ["15m", "30m", "1h", "2h", "4h"],
+  // Todos os timeframes que a conta opera: o histórico mostra que o lucro vem dos
+  // curtos (1m, 3m, 5m) e que cortá-los esvazia os robôs.
+  timeframes: ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
   stopAtr: [0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5],
   rr: [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6],
   filters: [
