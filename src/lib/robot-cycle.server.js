@@ -25,28 +25,37 @@ const TP1_PART = 0.15;
 // poucas grades o mercado ficava fechado durante dias por causa de posições antigas.
 const CRYPTO_MAX_GRADES = 8;
 
-// Mercado com amostra suficiente e resultado negativo na conta não recebe entradas
-// novas: estava a gastar as vagas e o risco que fazem falta aos mercados que pagam.
-// Só conta como mercado a perder se perder de forma clara por trade: o forex está
-// praticamente plano (-1,4 por trade) e cortá-lo tirava 51 dos 66 pares ao robô.
-const MARKET_MIN_TRADES = 40;
-const MARKET_MAX_LOSS_PER_TRADE = -2;
+// Mercado + timeframe com amostra suficiente e resultado negativo na conta não recebe
+// entradas novas. O corte é por combinação e não por mercado: no forex os sinais de 1m
+// perdiam 11,45 por trade (185 trades) e punham o mercado todo no vermelho, enquanto os
+// de 3m e 5m pagavam 11,07 e 45,38. Cortar o forex inteiro tirava os que dão lucro;
+// cortar só o 1m deixa o forex a render 7,28 por trade.
+const COMBO_MIN_TRADES = 25;
+const COMBO_MAX_LOSS_PER_TRADE = -2;
 
-function losingMarkets(closed = []) {
-  const byMarket = new Map();
+// O setup fica na posição como "Estratégia (5m)": o timeframe é o que está entre parênteses.
+function timeframeOf(label) {
+  return String(label ?? "").match(/\(([^)]+)\)$/)?.[1] ?? null;
+}
+
+function losingCombos(closed = []) {
+  const byCombo = new Map();
   for (const row of closed) {
     if (!row.market) continue;
-    const current = byMarket.get(row.market) ?? { trades: 0, pnl: 0 };
+    const timeframe = timeframeOf(row.strategy);
+    if (!timeframe) continue;
+    const key = `${row.market}|${timeframe}`;
+    const current = byCombo.get(key) ?? { trades: 0, pnl: 0 };
     current.trades += 1;
     current.pnl += Number(row.pnl) || 0;
-    byMarket.set(row.market, current);
+    byCombo.set(key, current);
   }
   return new Set(
-    [...byMarket.entries()]
+    [...byCombo.entries()]
       .filter(
-        ([, stats]) => stats.trades >= MARKET_MIN_TRADES && stats.pnl / stats.trades <= MARKET_MAX_LOSS_PER_TRADE,
+        ([, stats]) => stats.trades >= COMBO_MIN_TRADES && stats.pnl / stats.trades <= COMBO_MAX_LOSS_PER_TRADE,
       )
-      .map(([market]) => market),
+      .map(([key]) => key),
   );
 }
 // Várias entradas no mesmo par: cada setup válido pode abrir a sua, até este limite.
@@ -208,13 +217,10 @@ export async function runRobotCycle(sdk, key) {
         ? MARKETS.filter((asset) => chosenPairs.includes(asset.symbol))
         : MARKETS
       : MARKETS.filter((asset) => chosenPairs.includes(asset.symbol));
-  let tradable = universe.filter((asset) => !avoid.has(asset.symbol));
-  // Onde o dinheiro está a ser ganho: um mercado que está a dar prejuízo na conta fica
-  // de fora das entradas novas até voltar ao positivo. Sem nenhum mercado a pagar, o
-  // robô não fica parado — segue com o universo todo.
-  const losing = losingMarkets(view.closed);
-  const paying = tradable.filter((asset) => !losing.has(asset.market));
-  if (paying.length) tradable = paying;
+  const tradable = universe.filter((asset) => !avoid.has(asset.symbol));
+  // Onde o dinheiro está a ser ganho: a combinação mercado × timeframe que está a dar
+  // prejuízo na conta fica de fora das entradas novas até voltar ao positivo.
+  const losing = losingCombos(view.closed);
 
   if (!tradable.length) {
     return finish({
@@ -247,12 +253,16 @@ export async function runRobotCycle(sdk, key) {
     if (!price) return false;
     return Math.abs(price - signal.price) / signal.price <= 0.01;
   };
+  // Combinação mercado × timeframe com histórico negativo não entra: é o que corta o
+  // forex de 1m sem tirar o de 3m e 5m, que são os que pagam.
+  const notLosing = (signal) => !losing.has(`${signal.market}|${signal.plan_tf ?? entryTf}`);
   const collect = (bundles) =>
     bundles
       .filter((bundle) => bundle?.live)
       .map((bundle) => bundle.signal)
       .filter((signal) => signal.direction !== "neutral")
       .filter(alignedWithQuote)
+      .filter(notLosing)
       .sort((a, b) => b.sniper - a.sniper || b.twelve - a.twelve);
 
   // Abaixo do objetivo do dia o filtro desce uma confirmação; cumprido o objetivo o robô
@@ -356,7 +366,9 @@ export async function runRobotCycle(sdk, key) {
       ...entry,
       pairs: (entry.pairs ?? []).filter((symbol) => tradableSymbols.has(symbol)),
     }));
-    scored = (await scanPlan(entries, tradable, { avoidPatterns })).filter(alignedWithQuote);
+    scored = (await scanPlan(entries, tradable, { avoidPatterns }))
+      .filter(alignedWithQuote)
+      .filter(notLosing);
     // As confirmações mínimas do robô também contam aqui: sem este filtro o plano abria
     // entradas com qualquer sinal de uma só estratégia, mesmo sem força no mercado.
     const strong = scored.filter((signal) => signal.twelve >= minC && signal.sniper >= minSniper);
@@ -505,10 +517,11 @@ export async function runRobotCycle(sdk, key) {
             : `Nenhum dos ${planEntries.length} setups deu sinal em ${scanned.length} pares.${closedNote}`
           : `Nenhum par com sinal aproveitável em ${scanned.length} pares.${closedNote}`;
   const cryptoNote = cryptoSkipped && created.length ? ` ${cryptoSkipped} sinal(is) de cripto ficaram fora do limite.` : "";
-  // Mercados de fora por estarem a perder na conta: fica dito, senão parece que o robô
-  // se esqueceu deles.
-  const marketNote =
-    paying.length && losing.size ? ` Fora das entradas: ${[...losing].join(", ")} (a perder na conta).` : "";
+  // Combinações de fora por estarem a perder na conta: fica dito, senão parece que o
+  // robô se esqueceu delas.
+  const marketNote = losing.size
+    ? ` Fora das entradas: ${[...losing].map((key) => key.replace("|", " ")).join(", ")} (a perder na conta).`
+    : "";
   // Motivos agregados: os dois mais frequentes, com contagem quando se repetem.
   const bridgeNote = skipReasons.size
     ? [...skipReasons.entries()]
