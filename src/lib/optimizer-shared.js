@@ -24,6 +24,7 @@ export function persistOptimizerRun(sdk, run) {
       weakPatterns: run.weakPatterns,
       reasons: run.reasons,
       pairsByProfit: run.pairs_by_profit,
+      summary: run.summary,
     }),
   });
 }

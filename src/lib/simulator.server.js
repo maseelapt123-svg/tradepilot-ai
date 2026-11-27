@@ -1,10 +1,9 @@
 import { MARKETS } from "@/lib/markets";
-import { STRATEGIES } from "@/lib/strategies";
+import { OPTIMIZER, STRATEGIES } from "@/lib/strategies";
 import { loadCandles, mapLimit } from "@/lib/market-data.server";
 import { buildContext, confluenceFor, signalFor } from "@/lib/optimizer-rules.server";
 import { SIM_PERIODS } from "@/lib/sim-periods";
 import { LIVE_TIMEFRAMES, TF_SHORT } from "@/lib/timeframes";
-import { RR_FLOOR } from "@/lib/mt-bridge.server";
 import { MIN_STOP_PCT } from "@/lib/plan-scan.server";
 
 /**
@@ -28,7 +27,7 @@ const MAX_DAILY_LOSS_PCT = 10;
 // que a conta pode configurar.
 const DAILY_TARGET_PCT = 4;
 const MAX_CRYPTO_GRADES = 2;
-const MIN_VOTES = 10;
+const MIN_VOTES = OPTIMIZER.minVotes;
 const MIN_BARS = 24;
 const MAX_BARS = 260;
 const MAX_CURVE_POINTS = 90;
@@ -219,8 +218,8 @@ function collectTrades(dataset, setup, options, out) {
     }
 
     const long = direction === "long";
-    // Piso de R:R por mercado: o alvo do setup só conta se chegar a este mínimo.
-    const rr = Math.max(setup.rr, RR_FLOOR[market] ?? 2);
+    // O alvo é o do setup, tal como o otimizador o testou e o robô o envia.
+    const rr = setup.rr;
     const target = long ? entry + risk * rr : entry - risk * rr;
     const manage = options.manage ?? NO_MANAGE;
     const chosen = exitFor(candles, i, last, long, entry, risk, target, options.hold, manage);

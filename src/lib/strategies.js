@@ -268,8 +268,14 @@ export const OPTIMIZER = {
   // Todos os timeframes que a conta opera: o histórico mostra que o lucro vem dos
   // curtos (1m, 3m, 5m) e que cortá-los esvazia os robôs.
   timeframes: ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
-  stopAtr: [0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5],
-  rr: [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6],
+  stopAtr: [0.75, 1, 1.5, 2, 2.5, 3, 3.5],
+  // Alvos curtos: com 2R ou mais nenhum setup acerta 60% das entradas. Abaixo de 0,75R
+  // o acerto sobe mas o spread come o ganho.
+  rr: [0.75, 1, 1.25, 1.5, 2],
+  // Confirmações mínimas a favor (em 20) para um sinal contar, no teste e nos robôs.
+  minVotes: 12,
+  // Acerto mínimo de um setup, na escolha e na validação.
+  minWinRate: 62,
   filters: [
     {
       name: "Tendência EMA200",
@@ -279,7 +285,7 @@ export const OPTIMIZER = {
     { name: "Filtro IA (opcional)", rule: "A IA aprova ou recusa cada entrada." },
   ],
   rule:
-    "Entra nos robôs tudo o que dá lucro: a configuração com melhor resultado na amostra, que continua a dar lucro no último terço dos dados e ganha em pelo menos três pares. O acerto e o R:R não são filtros — o que conta é o dinheiro que o setup faz.",
+    "Só entra nos robôs o setup que acerta pelo menos 62% das entradas e dá lucro, primeiro na parte dos dados que serve para escolher e outra vez no último terço, que a escolha não viu. O teste só conta sinais com 12 ou mais confirmações, usa o stop mínimo do mercado e desconta o spread, como na conta.",
 };
 
 export function countByGroup(groupId) {

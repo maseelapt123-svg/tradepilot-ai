@@ -395,8 +395,9 @@ function volumeFor(account, order, spec, price, indexLike = false) {
     if (factor <= MAX_STOP_WIDEN) {
       const long = order.side === "long";
       const digits = priceDigits(spec);
-      const ratio = Math.abs(Number(order.tp) - Number(order.sl)) / distance;
-      const target = Math.max(Number.isFinite(ratio) ? ratio : 0, 1.5);
+      // O alvo fica ao R:R da ordem. Medir a distância do stop ao alvo somava 1R a
+      // cada ordem alargada: um setup de 0,75R ia para o MT5 a 1,75R.
+      const target = Number(order.rr) > 0 ? Number(order.rr) : 1.5;
       return {
         volume: Number(minLot.toFixed(2)),
         sl: Number((long ? entry - needed : entry + needed).toFixed(digits)),

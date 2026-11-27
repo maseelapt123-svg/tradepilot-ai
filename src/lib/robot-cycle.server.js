@@ -1,4 +1,5 @@
 import { MARKETS } from "@/lib/markets";
+import { OPTIMIZER } from "@/lib/strategies";
 import { loadQuoteMap, loadSignalBundle, mapLimit } from "@/lib/market-data.server";
 import {
   MT_DAILY_TARGET_PCT,
@@ -329,12 +330,11 @@ export async function runRobotCycle(sdk, key) {
     scored = (await scanPlan(entries, tradable, { avoidPatterns })).filter(alignedWithQuote);
     // As confirmações mínimas do robô também contam aqui: sem este filtro o plano abria
     // entradas com qualquer sinal de uma só estratégia, mesmo sem força no mercado.
-    const strong = scored.filter((signal) => signal.twelve >= minC && signal.sniper >= minSniper);
-    const relaxed = scored.filter(
-      (signal) => signal.twelve >= Math.max(minC - 2, 6) && signal.sniper >= Math.max(minSniper - 2, 8),
-    );
-    strict = strong;
-    candidates = free(strong.length ? strong : relaxed);
+    // O plano foi testado só com sinais de 12 ou mais confirmações: abaixo disso o
+    // acerto cai, por isso aqui o filtro nunca é alargado.
+    const floor = Math.max(minSniper, OPTIMIZER.minVotes);
+    strict = scored.filter((signal) => signal.sniper >= floor);
+    candidates = free(strict);
   } else {
     scored = collect(await scan(tradable)).filter(notWeak);
     let tier = pick(scored);
@@ -448,6 +448,7 @@ export async function runRobotCycle(sdk, key) {
         sl: stopLoss,
         tp: takeProfit,
         rr: signal.rr,
+        tested: Boolean(signal.plan_tf),
         strategy: setupLabel(signal),
         robot: robot.key,
       });

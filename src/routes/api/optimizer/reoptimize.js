@@ -30,6 +30,7 @@ export const Route = createFileRoute("/api/optimizer/reoptimize")({
         return Response.json({
           run_id: saved.id,
           approved: run.approved,
+          summary: run.summary,
           best: run.best?.label ?? null,
           setup: picked?.setup ?? null,
           setups: picked?.setups ?? 0,

@@ -226,7 +226,12 @@ export async function queueSignalOrder(sdk, signal) {
   // da medição em 88 mil sinais reais: 2R no forex e nos índices, 3R nos metais e na
   // cripto, onde os movimentos continuam depois do primeiro alvo.
   const market = getMarket(signal.symbol)?.market;
-  const minRr = Math.max(Number(current.min_rr ?? 1.5) || 1.5, RR_FLOOR[market] ?? 2);
+  // Um setup do plano traz o alvo com que foi testado e é esse que segue para o MT5:
+  // o piso só se aplica às entradas que não vêm do otimizador.
+  const minRr =
+    signal.tested && Number(signal.rr) > 0
+      ? Number(signal.rr)
+      : Math.max(Number(current.min_rr ?? 1.5) || 1.5, RR_FLOOR[market] ?? 2);
   // O alvo é o do sinal, desde que cumpra o R:R mínimo da conta. Esticar o alvo até ao
   // R:R do setup (alguns são 6) punha-o tão longe que quase nunca era atingido: a ordem
   // morria sempre no stop. Era por isso que quase nunca havia um green.

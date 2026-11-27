@@ -27,7 +27,9 @@ function Net({ route }) {
       </p>
       <p className="tnum mt-0.5 font-mono text-[9px] text-muted-foreground">
         {route.trades ? `${route.trades} trades · ${route.winRate}%` : "sem trades"}
-        {route.oos ? ` · fora ${route.oos.expectancy > 0 ? "+" : ""}${route.oos.expectancy.toFixed(2)}R` : ""}
+        {route.oos
+          ? ` · validação ${route.oos.winRate}% ${route.oos.expectancy > 0 ? "+" : ""}${route.oos.expectancy.toFixed(2)}R`
+          : ""}
       </p>
     </div>
   );

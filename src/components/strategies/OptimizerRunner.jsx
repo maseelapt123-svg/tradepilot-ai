@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Bot, Loader2, Sparkles, Trophy } from "lucide-react";
 import OptimizerResultRow from "@/components/strategies/OptimizerResultRow";
 import OptimizerInsights from "@/components/strategies/OptimizerInsights";
+import OptimizerSummary from "@/components/strategies/OptimizerSummary";
 import ProfitLeaders from "@/components/strategies/ProfitLeaders";
 import PairProfitCard from "@/components/strategies/PairProfitCard";
 import { applyBestSetupFn, optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
@@ -101,6 +102,8 @@ export default function OptimizerRunner() {
               </div>
             </div>
           ) : null}
+
+          {run.summary?.trades ? <OptimizerSummary summary={run.summary} /> : null}
 
           <PairProfitCard pairs={run.pairs_by_profit ?? []} />
 

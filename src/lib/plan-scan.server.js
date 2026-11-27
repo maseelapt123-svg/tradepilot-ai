@@ -11,17 +11,6 @@ export const MIN_STOP_PCT = {
   acoes: 0.006,
 };
 
-// Piso de R:R por mercado. Medido em 88 mil sinais reais de 1h: um alvo de 2R rende
-// 0,18R por entrada e um de 1R apenas 0,05R; nos metais e na cripto o 3R sobe a 0,37R
-// e 0,34R. Abaixo de 2R cada acerto vale quase o mesmo que cada falha.
-const MIN_RR = {
-  forex: 2,
-  metais: 3,
-  indices: 2,
-  cripto: 3,
-  acoes: 2,
-};
-
 /**
  * Leitura do plano de setups: cada entrada do plano só olha para os seus pares e
  * para o seu timeframe. As velas de cada (par × timeframe) são carregadas uma vez
@@ -73,9 +62,10 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
       const risk = Math.max(atr * (entry.stopAtr ?? 1), floor);
       if (!(risk > 0)) continue;
 
-      // O alvo é o do setup, mas nunca abaixo do piso: o MT5 passa a usar exatamente o
-      // mesmo alvo, para o que o simulado ganha ser o que a conta real ganha.
-      const target = Math.max(Number(entry.rr ?? 1), MIN_RR[asset.market] ?? 2);
+      // O alvo é o que o otimizador testou. Com um piso de 2R ou 3R por cima, um setup
+      // escolhido por acertar a 0,75R passava a precisar de um movimento três vezes
+      // maior e deixava de acertar.
+      const target = Number(entry.rr ?? 1);
 
       const labels = patternsAt(data.candles, index)
         // Os padrões usam "bull"/"bear"; a entrada usa "long"/"short".
