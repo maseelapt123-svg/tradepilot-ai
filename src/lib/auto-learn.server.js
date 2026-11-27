@@ -6,6 +6,9 @@ import { HIGH_WIN_RATE, MIN_TRADES_FOR_TRUST } from "@/lib/trusted-pairs";
 // alteração fica registada em LearningRun — nada muda sem se saber porquê.
 const MIN_TRADES_TO_LEARN = 10;
 const LOW_WIN_RATE = 40;
+// Com alvos de 3R a 10R a conta ganha com menos de 20% de acerto: um par ou um padrão
+// só sai quando perde dinheiro numa amostra grande, não por acertar pouco.
+const MIN_TRADES_TO_DROP = 30;
 const MAX_AVOID = 12;
 const MAX_PAIRS = 20;
 
@@ -36,8 +39,8 @@ function learnRobot(robot, rows) {
   // Pares: quem perde de forma consistente sai; quem prova acerto volta a entrar.
   const avoid = new Set(robot.avoid_pairs ?? []);
   for (const [symbol, item] of bySymbol) {
-    const bad = item.trades >= MIN_TRADES_FOR_TRUST && item.rate < LOW_WIN_RATE && item.pnl < 0;
-    const good = item.trades >= MIN_TRADES_FOR_TRUST && item.rate > HIGH_WIN_RATE && item.pnl > 0;
+    const bad = item.trades >= MIN_TRADES_TO_DROP && item.pnl < 0;
+    const good = item.trades >= MIN_TRADES_FOR_TRUST && item.pnl > 0;
     if (bad && !avoid.has(symbol)) {
       avoid.add(symbol);
       changes.push(`${symbol} fora (${Math.round(item.rate)}% em ${item.trades})`);
@@ -73,7 +76,7 @@ function learnRobot(robot, rows) {
 
   // Entradas: com acerto baixo aperta o filtro; com acerto alto e amostra grande alivia.
   const minC = robot.min_confirmations ?? 9;
-  if (rate < LOW_WIN_RATE) {
+  if (rate < LOW_WIN_RATE && pnl < 0) {
     const next = Math.min(minC + 1, 14);
     if (next !== minC) {
       patch.min_confirmations = next;
@@ -139,7 +142,7 @@ function learnRobot(robot, rows) {
       .slice(0, 8)
       .map((item) => item.label);
     const bad = ranked
-      .filter((item) => item.rate < 40 && item.pnl < 0)
+      .filter((item) => item.trades >= MIN_TRADES_TO_DROP && item.pnl < 0)
       .sort((a, b) => a.pnl - b.pnl)
       .slice(0, 10)
       .map((item) => item.label);
@@ -193,7 +196,12 @@ export async function runAutoLearn(sdk) {
   let updated = 0;
 
   for (const robot of robots) {
-    const rows = closed.filter((row) => row.robot === robot.key).slice(0, 200);
+    // Só as entradas abertas depois de o plano atual ser aplicado: as anteriores usavam
+    // outros stops e outros alvos e não dizem nada sobre este plano.
+    const since = robot.applied_at ? new Date(robot.applied_at).getTime() : 0;
+    const rows = closed
+      .filter((row) => row.robot === robot.key && new Date(row.opened_at ?? row.created_date).getTime() >= since)
+      .slice(0, 200);
     if (rows.length < MIN_TRADES_TO_LEARN) {
       notes.push(`${robot.name}: ${rows.length} trade(s) fechado(s), ainda a recolher`);
       continue;

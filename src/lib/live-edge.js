@@ -5,7 +5,9 @@
  * backtest gostava dele — era assim que as mesmas vermelhas se repetiam todos os dias.
  */
 
-const MIN_TRADES = 8;
+// Com alvos de 3R a 10R o setup acerta uma entrada em cada seis ou sete: oito perdas
+// seguidas são normais, por isso só uma amostra maior diz que o setup perde.
+const MIN_TRADES = 30;
 
 const baseName = (label) => String(label ?? "").replace(/\s*\([^)]*\)$/, "");
 

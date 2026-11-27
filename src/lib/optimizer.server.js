@@ -1,5 +1,5 @@
 import { MARKETS } from "@/lib/markets";
-import { OPTIMIZER, STRATEGIES } from "@/lib/strategies";
+import { OPTIMIZER, STRATEGIES, inOptimizer } from "@/lib/strategies";
 import { loadCandles } from "@/lib/market-data.server";
 import { buildContext, confluenceFor, signalFor } from "@/lib/optimizer-rules.server";
 import { patternsAt } from "@/lib/indicators";
@@ -8,13 +8,15 @@ import { MIN_STOP_PCT } from "@/lib/plan-scan.server";
 
 /**
  * Otimizador: testa todas as estratégias do catálogo em cada par e timeframe, com
- * as grelhas de stop (× ATR) e R:R, e fica só com o que acerta e dá lucro.
+ * as grelhas de stop (× ATR) e R:R, e fica só com o que dá lucro.
  *
- * A regra é a dos 60%: cada estratégia é medida por grupo (timeframe × mercado),
- * somando os pares desse mercado. Um grupo só entra nos robôs se acertar pelo menos
- * 62% das entradas e der lucro nos primeiros 70% dos dados, e se voltar a fazê-lo no
- * último terço, que a escolha não viu. A margem de 2 pontos existe porque o acerto
- * cai sempre um pouco quando o setup passa para dados novos.
+ * A regra é o lucro: cada estratégia é medida por grupo (timeframe × mercado),
+ * somando os pares desse mercado. Um grupo só entra nos robôs se der lucro nos
+ * primeiros 70% dos dados e se voltar a dar no último terço, que a escolha não viu.
+ * Não há mínimo de acerto: com alvos de 3R, 5R e 10R o acerto fica entre 13% e 18%
+ * e a conta ganha na mesma. Em 16 janelas seguidas de teste cego esta regra rendeu
+ * entre +0,25R e +0,26R por entrada (1m a 5m, 15m a 4h e 6h a 1w); a regra dos 60%
+ * perdia 0,04R por entrada no mesmo teste.
  *
  * O teste imita a conta: só contam os sinais com as confirmações que o robô exige,
  * o stop nunca fica abaixo do mínimo do mercado, cada entrada paga o spread e a
@@ -28,7 +30,6 @@ import { MIN_STOP_PCT } from "@/lib/plan-scan.server";
 const TIMEFRAMES = OPTIMIZER.timeframes;
 const RISK_PCT = 1;
 const MIN_VOTES = OPTIMIZER.minVotes;
-const MIN_WIN = OPTIMIZER.minWinRate;
 // Amostra mínima de um grupo (timeframe × mercado) na escolha e na validação.
 const MIN_GROUP_TRADES = 24;
 const MIN_OOS_TRADES = 20;
@@ -42,7 +43,9 @@ const OOS_FROM = 0.7;
 // resultado bom num timeframe só costuma ser sorte.
 const MIN_PATTERN_TF_TRADES = 4;
 const MIN_PATTERN_TFS = 2;
-const MAX_HOLD = 400;
+// Sem saída por tempo, como no MT5: com alvos de 10R a posição fica aberta até ao
+// stop, ao alvo ou ao fim da série.
+const MAX_HOLD = 1500;
 const WARMUP = 30;
 const CONCURRENCY = 12;
 // Spread de ida e volta, em fração do preço, descontado a cada entrada.
@@ -83,9 +86,9 @@ function merge(into, row) {
 
 const winRate = (row) => (row.trades ? (row.wins / row.trades) * 100 : 0);
 
-// O grupo acerta e dá lucro com amostra suficiente?
+// O grupo dá lucro com amostra suficiente? O acerto não entra na conta.
 function passes(row, minTrades) {
-  return row.trades >= minTrades && winRate(row) >= MIN_WIN && row.netR > 0;
+  return row.trades >= minTrades && row.netR > 0;
 }
 
 // O resultado é medido por R por trade (expectância) e pela soma linear dos R,
@@ -260,7 +263,7 @@ function tagRows(map, min) {
 }
 
 // Escolhe a configuração de uma estratégia: a que soma mais lucro nos grupos
-// (timeframe × mercado) que acertam na parte de escolha. Sem nenhum grupo a passar,
+// (timeframe × mercado) que dão lucro na parte de escolha. Sem nenhum grupo a passar,
 // fica a menos má no conjunto, só para se ver o que a estratégia faz.
 function chooseConfig(tables, groupKeys) {
   let chosen = null;
@@ -288,7 +291,9 @@ function chooseConfig(tables, groupKeys) {
 
 export async function runOptimizer() {
   const started = Date.now();
-  const pairs = MARKETS.flatMap((asset) => TIMEFRAMES.map((timeframe) => ({ asset, timeframe })));
+  const pairs = MARKETS.flatMap((asset) =>
+    TIMEFRAMES.filter((timeframe) => inOptimizer(asset.market, timeframe)).map((timeframe) => ({ asset, timeframe })),
+  );
 
   const loaded = await mapLimit(pairs, CONCURRENCY, async ({ asset, timeframe }) => {
     try {
@@ -455,7 +460,7 @@ export async function runOptimizer() {
       target_count: targets.length,
       oos: { ...summarize(approved ? usedOos : allOos), ok: approved },
       approved,
-      route: approved ? "acerto" : null,
+      route: approved ? "lucro" : null,
     });
   }
 

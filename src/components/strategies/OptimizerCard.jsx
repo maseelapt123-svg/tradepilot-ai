@@ -1,5 +1,5 @@
 import { MARKETS } from "@/lib/markets";
-import { OPTIMIZER, STRATEGY_COUNT } from "@/lib/strategies";
+import { OPTIMIZER, STRATEGY_COUNT, inOptimizer } from "@/lib/strategies";
 import { ShieldCheck, Sparkles, Filter } from "lucide-react";
 
 export default function OptimizerCard() {
@@ -11,7 +11,7 @@ export default function OptimizerCard() {
       </div>
 
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        Testa as {STRATEGY_COUNT} estratégias nos {MARKETS.length} pares e {OPTIMIZER.timeframes.length} timeframes (
+        Testa as {STRATEGY_COUNT} estratégias nos {MARKETS.filter((asset) => inOptimizer(asset.market, "1d")).length} pares e {OPTIMIZER.timeframes.length} timeframes (
         <span className="font-mono text-foreground">{OPTIMIZER.timeframes.map((tf) => tf.toUpperCase()).join(" · ")}</span>
         ), com stop de{" "}
         <span className="font-mono text-foreground">{OPTIMIZER.stopAtr.join("× / ")}× o ATR</span> e R:R de{" "}

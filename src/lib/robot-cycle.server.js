@@ -63,7 +63,12 @@ export async function runRobotCycle(sdk, key) {
   // Pares com acerto acima de 65% no histórico: entram com o risco reforçado.
   const trusted = trustedFromRows(view.closed);
   // Setups que já perderam dinheiro na conta: ficam de fora, venha o que vier do backtest.
-  const isWeak = weakSetup(view.closed);
+  // Só contam as entradas abertas depois de o plano atual ser aplicado: as anteriores
+  // usavam outros stops e outros alvos.
+  const since = robot.applied_at ? new Date(robot.applied_at).getTime() : 0;
+  const isWeak = weakSetup(
+    view.closed.filter((row) => new Date(row.opened_at ?? row.created_date).getTime() >= since),
+  );
 
   // Saídas: stop e alvo de cada posição do robô são vigiados a cada ciclo. Sem isto as
   // entradas antigas nunca fecham, o par fica ocupado e o robô deixa de abrir posições.

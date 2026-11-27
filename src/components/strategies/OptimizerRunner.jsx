@@ -9,7 +9,7 @@ import ProfitLeaders from "@/components/strategies/ProfitLeaders";
 import PairProfitCard from "@/components/strategies/PairProfitCard";
 import { applyBestSetupFn, optimizeAllSetupsFn, getLastOptimizerRunFn } from "@/lib/server-fns";
 import { MARKETS } from "@/lib/markets";
-import { OPTIMIZER, STRATEGY_COUNT } from "@/lib/strategies";
+import { OPTIMIZER, STRATEGY_COUNT, inOptimizer } from "@/lib/strategies";
 import { fmtDate, fmtPct, fmtTime } from "@/lib/format";
 
 export default function OptimizerRunner() {
@@ -60,7 +60,7 @@ export default function OptimizerRunner() {
       </div>
 
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        Corre as {STRATEGY_COUNT} estratégias nos {MARKETS.length} pares e {OPTIMIZER.timeframes.length} timeframes, testa
+        Corre as {STRATEGY_COUNT} estratégias nos {MARKETS.filter((asset) => inOptimizer(asset.market, "1d")).length} pares e {OPTIMIZER.timeframes.length} timeframes, testa
         stop e R:R e fica só com o que passa a tua regra.
       </p>
 

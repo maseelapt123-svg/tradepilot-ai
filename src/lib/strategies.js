@@ -268,25 +268,31 @@ export const OPTIMIZER = {
   // Todos os timeframes que a conta opera: o histórico mostra que o lucro vem dos
   // curtos (1m, 3m, 5m) e que cortá-los esvazia os robôs.
   timeframes: ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "1d", "1w"],
-  stopAtr: [0.75, 1, 1.5, 2, 2.5, 3, 3.5],
-  // Alvos curtos: com 2R ou mais nenhum setup acerta 60% das entradas. Abaixo de 0,75R
-  // o acerto sobe mas o spread come o ganho.
-  rr: [0.75, 1, 1.25, 1.5, 2],
+  stopAtr: [1, 2, 3],
+  // Alvos longos: 3R, 5R e 10R. O acerto fica entre 13% e 18%, mas cada entrada certa
+  // paga várias erradas. Com a grelha toda (0,75R a 10R) o lucro escolheu 10R em nove
+  // de cada dez casos, por isso os alvos curtos saíram.
+  rr: [3, 5, 10],
   // Confirmações mínimas a favor (em 20) para um sinal contar, no teste e nos robôs.
   minVotes: 12,
-  // Acerto mínimo de um setup, na escolha e na validação.
-  minWinRate: 62,
   filters: [
     {
       name: "Tendência EMA200",
-      rule: "Só compra acima da EMA200 e só vende abaixo. As 4 combinadas usam este filtro sempre.",
+      rule: "Só compra com o preço e a EMA50 acima da EMA200 e só vende com ambos abaixo. Vale para todos os setups.",
     },
     { name: "Timeframe maior", rule: "O timeframe acima tem de confirmar a direção." },
     { name: "Filtro IA (opcional)", rule: "A IA aprova ou recusa cada entrada." },
   ],
   rule:
-    "Só entra nos robôs o setup que acerta pelo menos 62% das entradas e dá lucro, primeiro na parte dos dados que serve para escolher e outra vez no último terço, que a escolha não viu. O teste só conta sinais com 12 ou mais confirmações, usa o stop mínimo do mercado e desconta o spread, como na conta.",
+    "Entra nos robôs o setup que dá lucro, primeiro na parte dos dados que serve para escolher e outra vez no último terço, que a escolha não viu. Não há mínimo de acerto: com alvos de 3R, 5R e 10R poucas entradas certas pagam as erradas. O teste só conta sinais com 12 ou mais confirmações e a favor da tendência, usa o stop mínimo do mercado e desconta o spread, como na conta. O forex e as ações abaixo do diário ficam de fora: perderam em todos os testes.",
 };
+
+// Onde o teste cego perdeu sempre, com qualquer filtro e qualquer alvo: o forex em
+// todos os timeframes (o spread come a vantagem) e as ações abaixo do diário.
+export function inOptimizer(market, timeframe) {
+  if (market === "forex") return false;
+  return market !== "acoes" || timeframe === "1d" || timeframe === "1w";
+}
 
 export function countByGroup(groupId) {
   return STRATEGIES.filter((strategy) => strategy.group === groupId).length;

@@ -62,9 +62,8 @@ export async function scanPlan(plan, assets, { avoidPatterns } = {}) {
       const risk = Math.max(atr * (entry.stopAtr ?? 1), floor);
       if (!(risk > 0)) continue;
 
-      // O alvo é o que o otimizador testou. Com um piso de 2R ou 3R por cima, um setup
-      // escolhido por acertar a 0,75R passava a precisar de um movimento três vezes
-      // maior e deixava de acertar.
+      // O alvo é o que o otimizador testou (3R, 5R ou 10R): foi com esse alvo que o
+      // setup deu lucro no histórico.
       const target = Number(entry.rr ?? 1);
 
       const labels = patternsAt(data.candles, index)
