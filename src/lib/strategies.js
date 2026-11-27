@@ -236,6 +236,30 @@ export const STRATEGIES = [
     "Último candle contrário antes de um impulso que quebra a estrutura e deixa desequilíbrio (FVG). Entra no reteste da zona, com fecho de volta a favor e a tendência do lado certo.",
     "smc",
   ),
+  S(
+    63,
+    "Blend · Liquidez + Volume",
+    "Varrimento de stops acima do topo ou abaixo do fundo, com volume acima da média, fecho de volta no terço a favor e espaço livre até à liquidez do outro lado.",
+    "combos",
+  ),
+  S(
+    64,
+    "Blend · Tendência + Volume",
+    "EMA20, 50 e 200 alinhadas, ADX acima de 20 e Supertrend a favor. Entra no recuo à EMA20 quando a vela rompe a anterior com volume.",
+    "combos",
+  ),
+  S(
+    65,
+    "Blend · Rompimento + Volume",
+    "Quebra do range de 20 velas a favor da tendência, com volume 1,5× a média e volatilidade a expandir, sem estar esticado da EMA20.",
+    "combos",
+  ),
+  S(
+    66,
+    "Blend · Consenso de Estratégias",
+    "Três estratégias de pelo menos duas famílias apontam para o mesmo lado nas últimas três velas, nenhuma contra, com volume na entrada e espaço até à liquidez.",
+    "combos",
+  ),
 ];
 
 export const STRATEGY_COUNT = STRATEGIES.length;

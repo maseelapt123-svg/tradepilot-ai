@@ -1,4 +1,6 @@
 import { ema } from "@/lib/indicators";
+import { STRATEGIES } from "@/lib/strategies";
+import { buildBlends } from "@/lib/blend-rules.server";
 
 /**
  * Séries técnicas e regras de entrada usadas pelo otimizador.
@@ -1158,6 +1160,10 @@ const RULES = [
   // 62 · Order block detalhado (desequilíbrio + BOS + reteste com volume)
   (ctx, i) => orderBlockSignal(ctx, i),
 ];
+
+// 63–66 · Blends: várias leituras na mesma vela, com volume e liquidez.
+const BASE_GROUPS = new Map(STRATEGIES.map((strategy) => [strategy.n, strategy.group]));
+RULES.push(...buildBlends({ rules: RULES.slice(), groupOf: (n) => BASE_GROUPS.get(n), sweepDir, rollingExtreme }));
 
 export function signalFor(number, ctx, index) {
   const rule = RULES[number - 1];

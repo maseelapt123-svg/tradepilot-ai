@@ -48,9 +48,16 @@ const MAX_PER_TIMEFRAME = 20;
  * é uma entrada com os seus pares. Fica com as entradas de melhor expectância, sem
  * repetir a mesma configuração nem encher o robô com um só timeframe.
  */
+// Setups que ficam fora do plano: são um estado e não um acontecimento, por isso
+// disparam quase em todas as velas. Na conta fizeram 371 das 668 entradas da semana e
+// perderam cerca de 8 000, enquanto o resto dos setups ganhou. Os blends com volume e
+// liquidez ocupam o lugar deles com oito vezes menos entradas.
+const RETIRED = new Set([28, 29, 38]);
+
 export function buildSetupPlan(results = []) {
   const candidates = [];
   for (const row of results) {
+    if (RETIRED.has(row.n)) continue;
     for (const route of [row]) {
       if (!route || !(route.targets?.length > 0)) continue;
       const config = CONFIGS[route.configIndex];
