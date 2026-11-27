@@ -38,7 +38,7 @@ export const RR_FLOOR = { forex: 2, indices: 2, metais: 3, cripto: 3, acoes: 2 }
 
 // Teto absoluto de perda diária. Mesmo com a conta configurada para mais, o dia para
 // aqui: 50% num dia é a conta toda e não há estratégia que recupere disso.
-export const MT_MAX_DAILY_LOSS_PCT = 10;
+export const MT_MAX_DAILY_LOSS_PCT = 20;
 
 // Objetivo de lucro do dia, sobre o capital de abertura. Quando é atingido o robô para:
 // um dia que já deu o objetivo não se arrisca outra vez até à meia-noite. O teto era 6%
